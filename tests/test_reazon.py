@@ -1,13 +1,31 @@
 """Transducer decoding and errors measured on the complete ZIPA comparison set."""
 
+import importlib.util
+from pathlib import Path
+from tempfile import TemporaryDirectory
 import unittest
 
 import numpy as np
 
-from pitch_accent.reazon import advance, compare, rerank, summarize
+from pitch_accent.reazon import advance, compare, load_transducer, rerank, summarize
 
 
 class TransducerTests(unittest.TestCase):
+    @unittest.skipUnless(
+        importlib.util.find_spec("onnxruntime"), "requires ONNX Runtime"
+    )
+    def test_unfetched_lfs_weights_explain_how_to_install(self):
+        """A clone with smudging disabled needs a download, not an ONNX parse error."""
+        with TemporaryDirectory() as folder:
+            root = Path(folder)
+            (root / "tokens.txt").write_text("<blk>\t0\n")
+            (root / "encoder-epoch-99-avg-1.int8.onnx").write_text(
+                "version https://git-lfs.github.com/spec/v1\n"
+                f"oid sha256:{'a' * 64}\nsize 12345\n"
+            )
+            with self.assertRaisesRegex(RuntimeError, "git lfs pull"):
+                load_transducer(root)
+
     def test_homophones_pool_before_comparing_pronunciations(self):
         """Neither spelling wins on its own. Their shared reading has 60% support."""
         guesses = [("猫", np.log(0.4)), ("雨", np.log(0.35)), ("飴", np.log(0.25))]

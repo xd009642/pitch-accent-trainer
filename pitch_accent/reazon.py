@@ -14,9 +14,13 @@ from .acoustics import decode, trim
 from .evaluate import edit_distance
 from .prepare_asr import pronunciation
 from .reference import tokenize_mora
-from .zipa_features import fbank
+from .zipa_features import cpu_session, fbank
 from .zipa_mora import practice_model, recognize, score, speech_frames
 
+REAZON_DIR = Path("models/reazon-k2")
+GRAPHS = tuple(
+    f"{part}-epoch-99-avg-1.int8.onnx" for part in ("encoder", "decoder", "joiner")
+)
 DIGITS = str.maketrans("0123456789", "０１２３４５６７８９")
 LETTERS = str.maketrans({c: chr(ord(c) + 0xFEE0) for c in string.ascii_letters})
 
@@ -36,18 +40,6 @@ def advance(paths, logits, width, ignored):
 
 class Transducer:
     def __init__(self, directory):
-        import onnxruntime as ort
-
-        options = ort.SessionOptions()
-        options.intra_op_num_threads = 1
-
-        def session(name):
-            return ort.InferenceSession(
-                str(directory / f"{name}-epoch-99-avg-1.int8.onnx"),
-                sess_options=options,
-                providers=["CPUExecutionProvider"],
-            )
-
         self.tokens = {}
         for line in (directory / "tokens.txt").read_text(encoding="utf-8").splitlines():
             symbol, index = line.rsplit("\t", 1)
@@ -59,9 +51,9 @@ class Transducer:
         self.ignored = {
             i for i, s in self.tokens.items() if s in {"<blk>", "<unk>", "<sos/eos>"}
         }
-        self.encoder = session("encoder")
-        self.decoder = session("decoder")
-        self.joiner = session("joiner")
+        self.encoder, self.decoder, self.joiner = (
+            cpu_session(directory / name) for name in GRAPHS
+        )
         meta = self.decoder.get_modelmeta().custom_metadata_map
         self.context = int(meta["context_size"])
         self.history = self.decoder.get_inputs()[0].name

@@ -19,7 +19,7 @@ from .acoustics import RATE, decode, pcm_wav, pitch_track, trim
 from .ctc import VOWEL_STRETCH
 from .evaluate import edit_distance
 from .prepare_asr import pronunciation
-from .reazon import load_transducer, recognize_audio
+from .reazon import REAZON_DIR, load_transducer, recognize_audio
 from .reference import split_mora, tokenize_mora
 
 DECK = "Japanese__Boosters__JLAB A.apkg"
@@ -144,7 +144,7 @@ def screen(task):
 def recognize(task):
     folder, row = task
     audio = decode((folder / (row["id"] + ".wav")).read_bytes())
-    model = load_transducer(Path.home() / "data/audio/reazon-k2")
+    model = load_transducer(REAZON_DIR)
     guess = recognize_audio(model, audio, Path("models/context"))
     return dict(id=row["id"], **guess)
 

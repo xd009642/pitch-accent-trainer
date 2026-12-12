@@ -1,12 +1,23 @@
 # Japanese pitch practice
 
-Run this from the project directory with Python 3.11 or later, NumPy, FFmpeg, eSpeak NG and its Japanese voice data, and MeCab with UTF-8 IPADIC. A kana reading override bypasses MeCab. The default analysis runs on the CPU using local audio and requires no account or model download.
+## Run from a fresh clone
+
+Install Git LFS, Python 3.11 or newer, FFmpeg and MeCab with UTF-8 IPADIC. Python 3.13 was tested on Linux. The template aligner also requires eSpeak NG and its Japanese voice data. Run the following in a shell with those programs on the path.
 
 ```sh
-python3 -m pitch_accent serve
+git lfs install
+git clone https://github.com/xd009642/pitch-accent-trainer.git
+cd pitch-accent-trainer
+git lfs pull
+python3 -m venv .venv
+. .venv/bin/activate
+python -m pip install '.[practice]'
+python -m pitch_accent serve
 ```
 
-Open [the practice page](http://127.0.0.1:8765). Select a drill or enter any Japanese word or short phrase, select **Record**, speak, then select **Stop recording**. **Upload audio** accepts an existing clip. **Try sample recording** loads the supplied `japanese.wav` with its prompt. The page uses loopback HTTP for microphone access. A recording can be up to 15 seconds or 8 MiB.
+Run the server from the repository root so it can find `models/context/` and `models/reazon-k2/`. Recognition and pitch analysis run locally on the CPU. The optional `japanese.wav` sample, JLAB practice pool and previous microphone takes are local files. You can practice using the built-in drills, type a sentence or leave the prompt blank for recognition.
+
+Open [the practice page](http://127.0.0.1:8765). Select a drill or enter any Japanese word or short phrase, select **Record**, speak, then select **Stop recording**. **Upload audio** accepts an existing clip. If `japanese.wav` is present, **Try sample recording** loads it with its prompt. The page uses loopback HTTP for microphone access. A recording can be up to 15 seconds or 8 MiB.
 
 - The page [saves microphone takes locally](listening.md) by default. Clear **Save microphone takes on this device** before recording to opt out, or start the server with `--no-archive`. Uploads and samples are excluded.
 - **Hear pitch tones** plays the selected target before you record. See [listening to a target](practice-guide.md).
@@ -18,26 +29,20 @@ Open [the practice page](http://127.0.0.1:8765). Select a drill or enter any Jap
 Use [terminal recording](terminal-recording.md) to capture and analyze directly from an ALSA input on Linux. For JSON output from an existing clip:
 
 ```sh
-python3 -m pitch_accent analyze japanese.wav --prompt 'すみません注文もいいですか？'
+python3 -m pitch_accent analyze your-recording.wav --prompt 'すみません注文もいいですか？'
 ```
 
 If NumPy is missing, install the project in a virtual environment with `python -m pip install -e .`. See [model setup](models.md) for ZIPA phone-to-kana recognition and Japanese kana CTC. Both models support a blank prompt or a supplied reading.
 
 ## Try the local recognizer
 
-Run the [combined recognizer](context-experiments.md) from this checkout with the local practice environment.
+The server automatically selects the [combined recognizer](context-experiments.md) when the two ZIPA heads and ReazonSpeech K2 v2 are available. An explicit model takes precedence. For `analyze` and `record`, select the combined model explicitly.
 
 ```sh
-OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 models/context/runtime/bin/python -m pitch_accent serve
+python -m pitch_accent analyze your-recording.wav --reazon-dir models/reazon-k2
 ```
 
-The server uses the two ZIPA heads in `models/context` when the encoder and ONNX Runtime are available. With the int8 ReazonSpeech K2 files in `~/data/audio/reazon-k2`, it also decodes a transcript. An explicit model takes precedence. For `analyze` and `record`, select the combined model explicitly.
-
-```sh
-models/context/runtime/bin/python -m pitch_accent analyze japanese.wav --reazon-dir ~/data/audio/reazon-k2
-```
-
-Leave the prompt empty for automatic transcription. Check the transcript before interpreting your results. Enter the intended sentence and select **Analyze again** to correct a recognition error. A supplied reading controls alignment while recognition still runs independently. The optional `practice` dependencies include ONNX Runtime, UniDic and Open JTalk. The model weights are separate.
+Leave the prompt empty for automatic transcription. Check the transcript before interpreting your results. Enter the intended sentence and select **Analyze again** to correct a recognition error. A supplied reading controls alignment while recognition still runs independently. The optional `practice` dependencies include ONNX Runtime, UniDic and Open JTalk. Git LFS supplies the model weights.
 
 With the [dictionary frontend](dictionary.md), each accent phrase gets its own estimated H/L pattern. Select a mora to replay it and inspect its [pronunciation evidence](acoustics.md). Speaking rate excludes longer pauses. Overall rate includes them. The comparison range comes from native read speech and is shown for ten or more timed mora.
 

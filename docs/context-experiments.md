@@ -153,12 +153,12 @@ Per-recording predictions are in `models/context/pair/`, including `near-verifie
 
 ## ReazonSpeech comparison
 
-The research runner uses the three int8 graphs and vocabulary from [ReazonSpeech K2 v2](https://huggingface.co/reazon-research/reazonspeech-k2-v2/tree/main). Download the files with explicit names.
+The research runner uses the three int8 graphs and vocabulary from [ReazonSpeech K2 v2](https://huggingface.co/reazon-research/reazonspeech-k2-v2/tree/main). The checkout uses revision `291488c8151be24d7da4bf7af26e533fad96e407`. After `git lfs pull`, run `sha256sum -c models/reazon-k2/checksums.sha256` from the repository root to check the three graphs and vocabulary. To reproduce the original download independently, use the pinned revision.
 
 ```sh
-hf download reazon-research/reazonspeech-k2-v2 \
+hf download reazon-research/reazonspeech-k2-v2 --revision 291488c8151be24d7da4bf7af26e533fad96e407 \
     encoder-epoch-99-avg-1.int8.onnx decoder-epoch-99-avg-1.int8.onnx \
-    joiner-epoch-99-avg-1.int8.onnx tokens.txt --local-dir ~/data/audio/reazon-k2
+    joiner-epoch-99-avg-1.int8.onnx tokens.txt --local-dir models/reazon-k2
 ```
 
 For the local suite, run the following from the project root. The runner waits up to 90 minutes for the three graphs. It writes predictions to a timestamped directory under `models/reazon/`. Only start another copy if the previous one has finished or stopped.
@@ -173,7 +173,7 @@ The suite compares greedy decoding and beam width four on the 61 FLEURS developm
 
 ```sh
 OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 models/context/runtime/bin/python \
-    -m pitch_accent.reazon ~/data/audio/reazon-k2 models/asr/cv25/nearby-test.jsonl \
+    -m pitch_accent.reazon models/reazon-k2 models/asr/cv25/nearby-test.jsonl \
     models/context/pair/near.jsonl models/reazon/near-both.jsonl
 ```
 
@@ -185,7 +185,7 @@ For a single recording, run both models on audio alone. This uses the local `mod
 
 ```sh
 OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 models/context/runtime/bin/python \
-    -m pitch_accent.reazon ~/data/audio/reazon-k2 japanese.wav
+    -m pitch_accent.reazon models/reazon-k2 japanese.wav
 ```
 
 The JSON field `top_transcript` is the highest-scoring text from ReazonSpeech. The field `reading` is the final kana prediction. They can disagree. For example, the learner recorded 飴が. The leading text was 雨か and the final reading was あめが. A correct reading here says nothing about whether the accent distinguished candy from rain.
@@ -198,7 +198,7 @@ For a benchmark with cached ZIPA predictions, add `--widths 4 --rerank` and use 
 
 ```sh
 OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 models/context/runtime/bin/python \
-    -m pitch_accent.reazon ~/data/audio/reazon-k2 models/asr/cv25/nearby-test.jsonl \
+    -m pitch_accent.reazon models/reazon-k2 models/asr/cv25/nearby-test.jsonl \
     models/context/pair/near.jsonl models/reazon/near-repeat.jsonl --widths 4 --rerank
 ```
 

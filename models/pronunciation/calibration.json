@@ -1,0 +1,440 @@
+{
+  "thresholds": {
+    "length": [
+      1.559052322558265,
+      0.29182431260882113,
+      1.8434017342898934
+    ],
+    "closure": [
+      -0.6562358730334233,
+      0.18873068498485734,
+      1.172231939331003
+    ],
+    "consonant": [
+      1.9396794627506462,
+      0.12191655075641428,
+      1.1486353063850308
+    ],
+    "pitch": [
+      0.5,
+      6.367751354241591,
+      2.288890324194627
+    ]
+  },
+  "near": {
+    "length": {
+      "untouched": 299,
+      "pairs": 0,
+      "models": {
+        "current": {
+          "graded": 299,
+          "flags": 45
+        },
+        "native": {
+          "graded": 299,
+          "flags": 17
+        },
+        "probe": {
+          "graded": 299,
+          "flags": 30
+        }
+      }
+    },
+    "closure": {
+      "untouched": 111,
+      "pairs": 0,
+      "models": {
+        "current": {
+          "graded": 111,
+          "flags": 22
+        },
+        "native": {
+          "graded": 111,
+          "flags": 17
+        },
+        "probe": {
+          "graded": 111,
+          "flags": 26
+        }
+      }
+    },
+    "consonant": {
+      "untouched": 423,
+      "pairs": 0,
+      "models": {
+        "current": {
+          "graded": 423,
+          "flags": 43
+        },
+        "native": {
+          "graded": 423,
+          "flags": 29
+        },
+        "probe": {
+          "graded": 423,
+          "flags": 35
+        }
+      }
+    },
+    "pitch": {
+      "untouched": 4212,
+      "pairs": 0,
+      "models": {
+        "current": {
+          "graded": 1941,
+          "flags": 847
+        },
+        "native": {
+          "graded": 1941,
+          "flags": 90
+        },
+        "probe": {
+          "graded": 1941,
+          "flags": 90
+        }
+      }
+    }
+  },
+  "test": {
+    "length": {
+      "untouched": 522,
+      "pairs": 110,
+      "models": {
+        "current": {
+          "graded": 522,
+          "flags": 26,
+          "auc": 0.815702479338843,
+          "paired": 110,
+          "wins": 0.9272727272727272,
+          "control_flags": 6,
+          "edit_flags": 53
+        },
+        "native": {
+          "graded": 522,
+          "flags": 12,
+          "auc": 0.7847933884297521,
+          "paired": 110,
+          "wins": 0.9545454545454546,
+          "control_flags": 2,
+          "edit_flags": 16
+        },
+        "probe": {
+          "graded": 522,
+          "flags": 15,
+          "auc": 0.8860330578512396,
+          "paired": 110,
+          "wins": 0.9818181818181818,
+          "control_flags": 2,
+          "edit_flags": 50
+        }
+      }
+    },
+    "closure": {
+      "untouched": 160,
+      "pairs": 74,
+      "models": {
+        "current": {
+          "graded": 160,
+          "flags": 9,
+          "auc": 0.9243973703433163,
+          "paired": 74,
+          "wins": 0.9594594594594594,
+          "control_flags": 3,
+          "edit_flags": 58
+        },
+        "native": {
+          "graded": 160,
+          "flags": 19,
+          "auc": 0.8981008035062089,
+          "paired": 74,
+          "wins": 1.0,
+          "control_flags": 5,
+          "edit_flags": 51
+        },
+        "probe": {
+          "graded": 160,
+          "flags": 10,
+          "auc": 0.9525200876552228,
+          "paired": 74,
+          "wins": 1.0,
+          "control_flags": 1,
+          "edit_flags": 59
+        }
+      }
+    },
+    "consonant": {
+      "untouched": 543,
+      "pairs": 110,
+      "models": {
+        "current": {
+          "graded": 543,
+          "flags": 3,
+          "auc": 0.9012396694214876,
+          "paired": 110,
+          "wins": 0.9,
+          "control_flags": 8,
+          "edit_flags": 69
+        },
+        "native": {
+          "graded": 543,
+          "flags": 13,
+          "auc": 0.86,
+          "paired": 110,
+          "wins": 0.8545454545454545,
+          "control_flags": 9,
+          "edit_flags": 74
+        },
+        "probe": {
+          "graded": 543,
+          "flags": 4,
+          "auc": 0.8923140495867768,
+          "paired": 110,
+          "wins": 0.8818181818181818,
+          "control_flags": 6,
+          "edit_flags": 75
+        }
+      }
+    },
+    "pitch": {
+      "untouched": 5442,
+      "pairs": 110,
+      "models": {
+        "current": {
+          "graded": 4328,
+          "flags": 2297,
+          "auc": 0.5956372232967978,
+          "paired": 94,
+          "wins": 0.5851063829787234,
+          "control_flags": 59,
+          "edit_flags": 74
+        },
+        "native": {
+          "graded": 4328,
+          "flags": 77,
+          "auc": 0.7575757575757576,
+          "paired": 94,
+          "wins": 0.7659574468085106,
+          "control_flags": 3,
+          "edit_flags": 23
+        },
+        "probe": {
+          "graded": 4328,
+          "flags": 66,
+          "auc": 0.7638082957231893,
+          "paired": 94,
+          "wins": 0.7872340425531915,
+          "control_flags": 4,
+          "edit_flags": 25
+        }
+      }
+    }
+  },
+  "fleurs-test": {
+    "length": {
+      "untouched": 344,
+      "pairs": 0,
+      "models": {
+        "current": {
+          "graded": 344,
+          "flags": 22
+        },
+        "native": {
+          "graded": 344,
+          "flags": 8
+        },
+        "probe": {
+          "graded": 344,
+          "flags": 21
+        }
+      }
+    },
+    "closure": {
+      "untouched": 75,
+      "pairs": 0,
+      "models": {
+        "current": {
+          "graded": 75,
+          "flags": 11
+        },
+        "native": {
+          "graded": 75,
+          "flags": 9
+        },
+        "probe": {
+          "graded": 75,
+          "flags": 8
+        }
+      }
+    },
+    "consonant": {
+      "untouched": 303,
+      "pairs": 0,
+      "models": {
+        "current": {
+          "graded": 303,
+          "flags": 24
+        },
+        "native": {
+          "graded": 303,
+          "flags": 28
+        },
+        "probe": {
+          "graded": 303,
+          "flags": 27
+        }
+      }
+    },
+    "pitch": {
+      "untouched": 3388,
+      "pairs": 0,
+      "models": {
+        "current": {
+          "graded": 1994,
+          "flags": 961
+        },
+        "native": {
+          "graded": 1994,
+          "flags": 86
+        },
+        "probe": {
+          "graded": 1994,
+          "flags": 85
+        }
+      }
+    }
+  },
+  "jsut": {
+    "length": {
+      "untouched": 732,
+      "pairs": 90,
+      "models": {
+        "current": {
+          "graded": 732,
+          "flags": 7,
+          "auc": 0.8834567901234568,
+          "paired": 90,
+          "wins": 0.9888888888888889,
+          "control_flags": 1,
+          "edit_flags": 33
+        },
+        "native": {
+          "graded": 732,
+          "flags": 9,
+          "auc": 0.7153086419753086,
+          "paired": 90,
+          "wins": 0.9555555555555556,
+          "control_flags": 4,
+          "edit_flags": 19
+        },
+        "probe": {
+          "graded": 732,
+          "flags": 15,
+          "auc": 0.8906172839506172,
+          "paired": 90,
+          "wins": 1.0,
+          "control_flags": 1,
+          "edit_flags": 32
+        }
+      }
+    },
+    "closure": {
+      "untouched": 270,
+      "pairs": 90,
+      "models": {
+        "current": {
+          "graded": 270,
+          "flags": 18,
+          "auc": 0.9464197530864198,
+          "paired": 90,
+          "wins": 0.9888888888888889,
+          "control_flags": 2,
+          "edit_flags": 64
+        },
+        "native": {
+          "graded": 270,
+          "flags": 40,
+          "auc": 0.9490123456790124,
+          "paired": 90,
+          "wins": 0.9888888888888889,
+          "control_flags": 3,
+          "edit_flags": 66
+        },
+        "probe": {
+          "graded": 270,
+          "flags": 22,
+          "auc": 0.9714814814814815,
+          "paired": 90,
+          "wins": 1.0,
+          "control_flags": 1,
+          "edit_flags": 70
+        }
+      }
+    },
+    "consonant": {
+      "untouched": 796,
+      "pairs": 90,
+      "models": {
+        "current": {
+          "graded": 796,
+          "flags": 3,
+          "auc": 0.882962962962963,
+          "paired": 90,
+          "wins": 0.8777777777777778,
+          "control_flags": 4,
+          "edit_flags": 53
+        },
+        "native": {
+          "graded": 796,
+          "flags": 21,
+          "auc": 0.8366666666666667,
+          "paired": 90,
+          "wins": 0.8333333333333334,
+          "control_flags": 3,
+          "edit_flags": 54
+        },
+        "probe": {
+          "graded": 796,
+          "flags": 8,
+          "auc": 0.8687654320987654,
+          "paired": 90,
+          "wins": 0.8444444444444444,
+          "control_flags": 1,
+          "edit_flags": 54
+        }
+      }
+    },
+    "pitch": {
+      "untouched": 8547,
+      "pairs": 90,
+      "models": {
+        "current": {
+          "graded": 7236,
+          "flags": 3884,
+          "auc": 0.7341269841269841,
+          "paired": 59,
+          "wins": 0.7033898305084746,
+          "control_flags": 35,
+          "edit_flags": 61
+        },
+        "native": {
+          "graded": 7236,
+          "flags": 51,
+          "auc": 0.9340136054421768,
+          "paired": 59,
+          "wins": 0.9661016949152542,
+          "control_flags": 1,
+          "edit_flags": 11
+        },
+        "probe": {
+          "graded": 7236,
+          "flags": 41,
+          "auc": 0.936281179138322,
+          "paired": 59,
+          "wins": 0.9830508474576272,
+          "control_flags": 1,
+          "edit_flags": 16
+        }
+      }
+    }
+  }
+}

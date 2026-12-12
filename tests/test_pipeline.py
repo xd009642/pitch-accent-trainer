@@ -12,7 +12,7 @@ import wave
 
 import numpy as np
 
-from pitch_accent.__main__ import PracticeHandler
+from pitch_accent.__main__ import PracticeHandler, bundled_models
 from pitch_accent.acoustics import RATE, final_voicing_end, mora_pitches, pitch_track
 from pitch_accent.analysis import analyze, compare
 from pitch_accent.analysis import aligned_pitches
@@ -527,16 +527,15 @@ class HttpTests(unittest.TestCase):
         and importlib.util.find_spec("pyopenjtalk")
         and (SAMPLE.parent / "models/context/encoder.onnx").is_file()
         and (
-            Path.home() / "data/audio/reazon-k2/encoder-epoch-99-avg-1.int8.onnx"
+            SAMPLE.parent / "models/reazon-k2/encoder-epoch-99-avg-1.int8.onnx"
         ).is_file(),
         "requires the local practice models",
     )
     def test_sentence_correction_keeps_the_recognizer_independent(self):
         """The two sides of the sample's long pause cannot form a pitch comparison."""
-        options = dict(
-            mora_model=SAMPLE.parent / "models/context",
-            reazon_dir=Path.home() / "data/audio/reazon-k2",
-        )
+        mora_model, reazon_dir = bundled_models(SAMPLE.parent)
+        self.assertEqual(reazon_dir, SAMPLE.parent / "models/reazon-k2")
+        options = dict(mora_model=mora_model, reazon_dir=reazon_dir)
         results = []
         for params in ({}, {"prompt": EXAMPLE}, {"prompt": "雨が"}):
             status, _, body = self.request(

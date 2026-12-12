@@ -56,15 +56,24 @@ def expose_encoder(source, destination):
         stream.write(model.SerializeToString())
 
 
-@lru_cache(maxsize=1)
-def encoder(path: Path):
+def cpu_session(path: Path):
     import onnxruntime as ort
 
+    with path.open("rb") as stream:
+        if stream.read(64).startswith(b"version https://git-lfs.github.com/spec/v1"):
+            raise RuntimeError(
+                f"{path} is a Git LFS pointer. Install Git LFS and run git lfs pull."
+            )
     options = ort.SessionOptions()
     options.intra_op_num_threads = 1
     return ort.InferenceSession(
         str(path), sess_options=options, providers=["CPUExecutionProvider"]
     )
+
+
+@lru_cache(maxsize=1)
+def encoder(path: Path):
+    return cpu_session(path)
 
 
 def embeddings(session, audio):

@@ -4,6 +4,18 @@ __pycache__/
 *.egg-info/
 build/
 dist/
-models/
 recordings/
 :memory:.ses
+
+# Local environments, datasets and experiment outputs alongside the weights
+/models/context/runtime/
+/models/reazon-k2/.cache/
+/models/**/*.wav
+/models/**/*.jsonl
+/models/**/*.log
+/models/**/*.html
+/models/**/*.json
+!/models/pronunciation/calibration.json
+/models/asr/transfer/*.txt
+/models/learner/pilot.txt
+/models/reazon/*.py

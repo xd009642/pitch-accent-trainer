@@ -16,6 +16,7 @@ from .analysis import DRILLS, analyze, analyze_audio
 from .capture import capture_wav
 from .collection import Collection
 from .guide import pitch_guide, pitch_plan
+from .reazon import GRAPHS, REAZON_DIR, load_transducer
 from .reference import EXAMPLE
 from .zipa_mora import practice_model
 from .words import has_frontend
@@ -305,6 +306,17 @@ def print_take(result):
         print("The measurable pitch movements match this target.")
 
 
+def bundled_models(root=Path(".")):
+    """Select the recognizers available in a checkout for the practice server."""
+    context = root / "models/context"
+    if not (context / "encoder.onnx").is_file() or not find_spec("onnxruntime"):
+        return None, None
+    k2 = root / REAZON_DIR
+    if all((k2 / name).is_file() for name in (*GRAPHS, "tokens.txt")):
+        return context, k2
+    return context, None
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     subs = parser.add_subparsers(dest="action", required=True)
@@ -350,21 +362,8 @@ def main():
             if args.action == "serve" and not (
                 args.mora_model or args.model_dir or args.zipa_dir or args.reazon_dir
             ):
-                context = Path("models/context")
-                if (context / "encoder.onnx").is_file() and find_spec("onnxruntime"):
-                    args.mora_model = context
-                    k2 = Path.home() / "data/audio/reazon-k2"
-                    if (
-                        all(
-                            (k2 / f"{part}-epoch-99-avg-1.int8.onnx").is_file()
-                            for part in ("encoder", "decoder", "joiner")
-                        )
-                        and (k2 / "tokens.txt").is_file()
-                    ):
-                        args.reazon_dir = k2
+                args.mora_model, args.reazon_dir = bundled_models()
             if args.reazon_dir:
-                from .reazon import load_transducer
-
                 args.mora_model = Path("models/context")
                 load_transducer(args.reazon_dir)
             if args.mora_model and args.mora_model.is_dir():

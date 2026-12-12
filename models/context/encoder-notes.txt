@@ -1,0 +1,2 @@
+encoder.onnx is a local modification of the ZIPA graph credited in ZIPA-ATTRIBUTION.txt.
+We exposed /Transpose_1_output_0 as a float output to train our own Japanese mora classifier. We did not alter the original weights.

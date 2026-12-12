@@ -145,7 +145,7 @@ def practice_model(directory):
             raise ValueError("Both heads must use the same mora vocabulary.")
     except ImportError as exc:
         raise RuntimeError(
-            "Install ONNX Runtime or use models/context/runtime/bin/python."
+            "Install the practice dependencies with python -m pip install '.[practice]'."
         ) from exc
     except Exception as exc:
         raise RuntimeError(

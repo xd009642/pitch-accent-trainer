@@ -1,0 +1,19 @@
+ZIPA small CR-CTC, 300k training steps
+====================================
+Source: AnySpeech / lingjzhu ZIPA project
+https://github.com/lingjzhu/zipa
+https://huggingface.co/anyspeech/zipa-small-crctc-300k
+Paper: https://aclanthology.org/2025.acl-long.961/
+License declared by the model repository: Creative Commons Attribution 4.0
+https://creativecommons.org/licenses/by/4.0/
+
+Pinned model repository revision: 2f458a4dd4102d49d2c7e54d9ccf69c660866256
+model.onnx (unmodified FP32 export), 260267872 bytes
+SHA-256: b7955abbf80065fdeeb90e80fe4e76c6e61f59a305b6015c48e34d7375f91e69
+
+tokens.txt (unmodified matching vocabulary), embedded into the application
+SHA-256: f8e042a0c9130532b22d03ec7cae2f75a23fbec70c450c31a8efb51787b2b8fe
+
+The model is downloaded on demand and is excluded from Git. The app uses this
+multilingual phone recognizer experimentally. The original authors do not
+endorse this application or its pronunciation feedback.
