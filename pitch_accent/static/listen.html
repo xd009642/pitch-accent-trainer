@@ -1,0 +1,103 @@
+<!doctype html>
+<html lang="ja">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; media-src data:; style-src 'unsafe-inline'; script-src 'unsafe-inline'">
+<title>日本語の発音評価</title>
+<style>
+* { box-sizing:border-box; }
+body { margin:0; background:#f7f4f0; color:#211c28; font:16px/1.7 system-ui,sans-serif; }
+main { max-width:620px; margin:5vh auto; padding:18px; }
+section { background:#fffcfa; border:1px solid #e2dce1; border-radius:18px; padding:clamp(15px,4vw,30px); }
+h1 { font-size:1.55rem; margin:12px 0; }
+h2 { font-size:1.05rem; }
+p { color:#655d6b; font-size:.92rem; }
+#count { color:#237769; font-weight:650; }
+audio,progress,input[type=text] { width:100%; accent-color:#237769; }
+audio { margin:14px 0; }
+input,button,a { color:inherit; font:inherit; accent-color:#674f90; }
+input[type=text],button,a { padding:9px 12px; background:white; border:1px solid #d5cdd7; border-radius:10px; }
+label { display:block; padding:6px 0; }
+label:has(:checked) { color:#674f90; background:#f0e9f8; border-radius:7px; }
+input[type=radio] { margin:0 12px; }
+button:disabled { opacity:.45; }
+button,a { cursor:pointer; }
+#next,a { background:#4c386e; color:white; text-decoration:none; }
+nav { display:flex; justify-content:space-between; margin-top:20px; }
+</style>
+<main>
+<h1>日本語の発音評価</h1>
+<p>日本語を母語とする方へ。音声ごとに、発音やアクセント、リズムを含めた全体の自然さを評価してください。録音の音質は評価に含めないでください。何度でも再生できます。</p>
+<section id="panel">
+<div id="count"></div>
+<progress id="progress"></progress>
+<audio controls id="audio"></audio>
+<h2>日本語の発音はどのくらい自然ですか？</h2>
+<div id="choices"></div>
+<label for="note">気になった音や言葉（任意）</label>
+<input type="text" id="note" maxlength="300" autocomplete="off">
+<nav><button id="back">戻る</button><button id="next">次へ</button></nav>
+</section>
+<section hidden id="finish">
+<h2>ご協力ありがとうございました。</h2>
+<p>下のボタンで回答を保存し、保存したファイルを依頼者にお送りください。</p>
+<a id="download">回答を保存</a>
+</section>
+<p>回答は自動送信されません。最後に回答ファイルを保存してください。画面を閉じると途中の回答は消えます。</p>
+</main>
+<script>
+const {study,sounds} = __STUDY__;
+const el = id => document.getElementById(id);
+const listener = Array.from(crypto.getRandomValues(new Uint8Array(12)), b => b.toString(16).padStart(2,"0")).join("");
+const ratings = {};
+for (let i = sounds.length-1; i > 0; i--) {
+  const j = Math.floor(Math.random()*(i+1));
+  [sounds[i],sounds[j]] = [sounds[j],sounds[i]];
+}
+let pos = 0;
+const labels = ["1　とても不自然","2　やや不自然","3　どちらともいえない","4　やや自然","5　とても自然","音質などの理由で判断できない"];
+function show() {
+  const [id,wav] = sounds[pos];
+  el("audio").src = "data:audio/wav;base64,"+wav;
+  el("count").textContent = (pos+1)+" / "+sounds.length;
+  el("progress").max = sounds.length;
+  el("progress").value = pos+1;
+  el("note").value = ratings[id]?.note ?? "";
+  el("back").disabled = pos === 0;
+  el("next").disabled = !ratings[id];
+  el("next").textContent = pos+1 === sounds.length ? "完了" : "次へ";
+  el("choices").replaceChildren();
+  labels.forEach((text,i) => {
+    const label=document.createElement("label");
+    const radio=document.createElement("input");
+    radio.type="radio";
+    radio.name="rating";
+    const score=i===5 ? null : i+1;
+    radio.checked=ratings[id]?.score===score;
+    radio.disabled=!ratings[id];
+    radio.onchange=()=>{
+      ratings[id]={score,note:el("note").value};
+      el("next").disabled=false;
+    };
+    label.append(radio,text);
+    el("choices").append(label);
+  });
+}
+el("audio").onended=()=>document.querySelectorAll("input[type=radio]").forEach(r=>r.disabled=false);
+el("note").oninput=()=>{
+  const entry=ratings[sounds[pos][0]];
+  if (entry) entry.note=el("note").value;
+};
+el("back").onclick=()=>{pos--; show();};
+el("next").onclick=()=>{
+  if (++pos < sounds.length) return show();
+  el("audio").pause();
+  el("panel").hidden=true;
+  el("finish").hidden=false;
+  const json=JSON.stringify({study,listener,ratings});
+  el("download").href=URL.createObjectURL(new Blob([json],{type:"application/json"}));
+  el("download").download="ratings-"+listener+".json";
+};
+show();
+</script>
+</html>

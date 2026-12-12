@@ -1,0 +1,118 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="color-scheme" content="light">
+  <title>Pitch Practice · Japanese</title>
+  <link rel="stylesheet" href="/style.css">
+  <script defer src="/app.js"></script>
+</head>
+<body>
+  <main>
+    <header class="masthead">
+      <div class="brand"><span lang="ja" aria-hidden="true">音</span> Japanese practice</div>
+      <span class="local">Local audio</span>
+    </header>
+    <section class="intro">
+      <h1>Pitch practice</h1>
+      <p>Practice a word or a sentence. Compare your pitch, replay each mora and check your pace.</p>
+    </section>
+    <div class="workspace">
+      <section class="panel controls" aria-labelledby="practice-title">
+        <div class="result-heading">
+          <h2 id="practice-title">Practice prompt</h2>
+          <button type="button" id="random" class="button secondary" hidden>
+            <svg viewBox="0 0 20 20" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M2 5h2c5 0 6 10 11 10h3m-3-3 3 3-3 3M2 15h2c2 0 3-1 4-3m4-4c1-2 2-3 4-3h2m-3-3 3 3-3 3"/>
+            </svg>
+            Random
+          </button>
+        </div>
+        <div id="drills" class="drills" aria-label="Practice words"></div>
+        <form id="practice">
+          <label for="prompt">Japanese text</label>
+          <input id="prompt" lang="ja" maxlength="100" autocomplete="off" value="雨が">
+          <button type="button" class="text-button" id="recognize" hidden>Clear prompt to recognize speech</button>
+          <p id="mode-info" class="muted field-note"></p>
+          <details>
+            <summary>Customize the reading and target</summary>
+            <label for="reading">Kana reading override</label>
+            <input id="reading" lang="ja" maxlength="100" autocomplete="off" placeholder="あめが">
+            <label for="target">Target pattern</label>
+            <input id="target" maxlength="100" autocomplete="off" spellcheck="false" placeholder="HLL">
+            <p class="muted field-note">Use one H or L per mora.</p>
+            <label class="check"><input type="checkbox" id="particle"> Final mora is a particle</label>
+          </details>
+          <div id="archive-options" hidden>
+            <label class="check"><input type="checkbox" id="archive"> Save microphone takes on this device</label>
+            <p class="muted field-note">Audio and feedback stay in recordings/practice-v1. Uploads and samples are excluded.</p>
+          </div>
+          <div class="buttons">
+            <button type="button" id="record" class="primary" aria-pressed="false">
+              <span class="record-dot" aria-hidden="true"></span><span id="record-label">Record</span>
+            </button>
+            <label class="button secondary" for="file">Upload audio</label>
+            <input class="visually-hidden" id="file" type="file" accept="audio/*,.flac,.webm,.ogg,.m4a,.wav">
+          </div>
+          <div class="small-actions">
+            <button id="guide" type="button" class="text-button" aria-pressed="false">Hear pitch tones</button>
+            <button id="retry" type="submit" class="text-button" disabled>Analyze again</button>
+            <button id="sample" type="button" class="text-button" hidden>Try sample recording</button>
+          </div>
+        </form>
+        <p id="status" class="muted" role="status" aria-live="polite"></p>
+        <audio id="player" controls hidden></audio>
+        <audio id="guide-audio" preload="none" hidden></audio>
+      </section>
+      <section class="panel results" aria-label="Pitch curves">
+        <section id="preview" aria-labelledby="preview-title" hidden>
+          <div class="result-heading">
+            <h2 id="preview-title">Target pitch</h2>
+            <span id="preview-source" class="muted"></span>
+          </div>
+          <div id="preview-curves"></div>
+          <p id="preview-note" class="muted" role="status"></p>
+        </section>
+        <div class="result-heading" id="take-heading">
+          <h2 id="result-title">Your pitch</h2>
+          <span id="method" class="muted"></span>
+        </div>
+        <div id="empty" class="empty">
+          <svg width="144" height="64" viewBox="0 0 144 64" aria-hidden="true">
+            <path d="M15 48 53 16 91 16 129 40" fill="none" stroke="currentColor" stroke-width="3"/>
+            <circle cx="15" cy="48" r="6"/><circle cx="53" cy="16" r="6"/>
+            <circle cx="91" cy="16" r="6"/><circle cx="129" cy="40" r="6"/>
+          </svg>
+          <p>Record or upload audio to see your contour here.</p>
+        </div>
+        <div id="result" hidden>
+          <p id="summary" class="summary"></p>
+          <p id="recognized" class="muted" hidden></p>
+          <button type="button" class="text-button" id="use-transcript" hidden>Edit the transcript</button>
+          <button type="button" class="text-button" id="correct" hidden>Edit the recognized reading</button>
+          <div id="phrases" aria-label="Expected pitch by phrase" hidden></div>
+          <div id="legend" class="legend">
+            <span id="measured-key"><i class="measured"></i> Your contour</span>
+            <span id="target-key"><i class="expected"></i> Target H/L</span>
+          </div>
+          <div id="diagram" class="chart"></div>
+          <p id="pitch-gaps" class="muted field-note" hidden></p>
+          <p id="feedback" class="feedback"></p>
+          <h3>Pitch over time</h3>
+          <div id="timeline" class="chart timeline"></div>
+          <section id="pace" hidden>
+            <h3>Speaking pace</h3>
+            <div id="pace-values"></div>
+            <p class="muted field-note" id="pace-note"></p>
+          </section>
+          <h3 id="support-title" hidden>Pronunciation by mora</h3>
+          <p id="support-note" class="muted field-note" hidden></p>
+          <div id="mora-clips" class="clips" aria-label="Play individual mora"></div>
+          <p id="sound-hint" class="muted" aria-live="polite"></p>
+        </div>
+      </section>
+    </div>
+  </main>
+</body>
+</html>

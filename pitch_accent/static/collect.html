@@ -1,0 +1,54 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>Voice collection · Japanese practice</title>
+  <link rel="stylesheet" href="/style.css">
+  <link rel="stylesheet" href="/collect.css">
+  <script defer src="/collect.js"></script>
+</head>
+<body>
+  <main>
+    <header class="masthead">
+      <div class="brand"><span lang="ja" aria-hidden="true">音</span> Japanese practice</div>
+      <span class="local">Local recording</span>
+    </header>
+    <div class="result-heading">
+      <h1>Voice collection</h1>
+      <span id="count"></span>
+    </div>
+    <div id="progress" aria-hidden="true"></div>
+    <section class="panel" aria-label="Recording">
+      <div id="prompt" hidden>
+        <div class="result-heading muted"><span id="round"></span><span id="position"></span></div>
+        <div id="phrase" aria-live="polite" aria-atomic="true">
+          <div lang="ja" id="reading"></div>
+          <h2 lang="ja" id="word"></h2>
+          <div id="meaning"></div>
+        </div>
+        <div id="monitor">
+          <span class="record-dot" aria-hidden="true"></span>
+          <div id="wave" aria-hidden="true"></div>
+          <span id="time">0.0 s</span>
+        </div>
+      </div>
+      <h2 id="milestone" hidden></h2>
+      <p id="message" role="status">Loading your prompts…</p>
+      <div class="buttons">
+        <button id="record" class="primary" hidden>Record</button>
+        <button id="listen" class="button secondary" hidden>Listen</button>
+        <button id="save" class="primary" hidden>Save &amp; next</button>
+        <button id="next" class="primary" hidden>Continue</button>
+        <button id="retry" class="primary" hidden>Retry loading prompts</button>
+      </div>
+      <div id="keys" class="muted" hidden></div>
+    </section>
+    <aside>
+      <h2>Recording tips</h2>
+      <p>Say the whole prompt once, including <span lang="ja">が</span> or <span lang="ja">も</span>. Use your everyday voice and leave a short pause on each side.</p>
+      <p>Only saved takes go to disk. Close this page after any save and run the same command to resume.</p>
+    </aside>
+  </main>
+</body>
+</html>

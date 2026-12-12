@@ -1,0 +1,202 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Kokoro · Accent review</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0 auto;padding:24px 16px 60px;max-width:780px;background:#f7f4ef;color:#25222c;font:16px/1.5 system-ui,sans-serif}
+header,nav,.actions{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap}
+header{margin-bottom:20px;font-weight:650}
+main{border-radius:20px;padding:clamp(16px,4vw,32px);background:#fffdfa;box-shadow:0 2px 6px #29143c0b,0 12px 40px #29143c08}
+h1{font-size:2.5rem;line-height:1.15;margin:20px 0 8px}
+h2{font-size:1rem;margin:18px 0 8px}
+p{margin:8px 0;text-wrap:pretty}
+small,#count,summary,#note{color:#655e6b;font-size:.88rem}
+#count,small{font-variant-numeric:tabular-nums}
+#sentence{font-size:1.08rem}
+button,label{font:inherit;padding:8px 12px;min-height:44px;background:white;color:#513978;border:1px solid #dcd4e5;cursor:pointer;border-radius:10px}
+button:hover,label:hover{background:#f3eef8}
+button:disabled{opacity:.45;cursor:default}
+button[aria-pressed=true],#save{background:#543e75;color:white}
+button:focus-visible,summary:focus-visible,label:focus-within{outline:3px solid #43796e}
+audio{width:100%;margin:4px 0}
+#options{display:flex;gap:8px;flex-wrap:wrap;margin:10px 0}
+#options button{display:grid;text-align:left;gap:4px;flex:1;min-width:120px}
+#options span{font-size:.84rem;letter-spacing:.1em}
+#plot{display:flex;gap:3px;overflow:auto;margin:8px 0}
+#plot div{text-align:center;background:#f6f2fa;border-radius:8px;padding:4px;min-width:56px;flex:1}
+#plot b,#plot small{display:block}
+#plot i{display:block;height:66px;position:relative}
+#plot i span{position:absolute;background:#297768;left:50%;width:10px;height:10px;border-radius:50%;transform:translate(-50%,50%)}
+summary{cursor:pointer;padding:9px 0}
+.actions{margin-top:16px}
+input[type=file]{position:absolute;width:1px;height:1px;opacity:0}
+</style>
+<header><span>音　Kokoro / Accent review</span><span id="count"></span></header>
+<main>
+<nav><button id="prev">← Back</button><small id="position"></small><button id="next">Next →</button></nav>
+<h1 lang="ja" id="word"></h1>
+<p lang="ja" id="reading"></p>
+<p id="sentence" lang="ja"></p>
+<h2>Word and particle</h2>
+<audio id="clip" controls preload="auto"></audio>
+<details><summary>Listen in context</summary>
+<audio id="full" controls preload="none"></audio>
+<small id="source"></small></details>
+<h2>Where do you hear the drop?</h2>
+<p>Choose flat or the mora immediately before the fall. Skip clipped words, wrong readings and unclear contours.</p>
+<div id="options"></div>
+<button id="skip">Skip this clip</button> <button id="reset">Clear choice</button>
+<details id="evidence"><summary>Show UniDic suggestions and measured pitch</summary>
+<p id="dictionary"></p>
+<div id="plot"></div>
+<small id="estimate"></small>
+</details>
+</main>
+<div class="actions">
+<label>Load decisions<input type="file" id="load" accept=".jsonl"></label>
+<button id="save">Save decisions</button>
+<button id="export" disabled>Export reviewed labels</button>
+</div>
+<p id="note" role="status">Decisions stay in this tab. Save them before closing to resume later.</p>
+<script type="application/json" id="data">REVIEW_DATA</script>
+<script>
+const rows = JSON.parse(document.getElementById("data").textContent);
+const ui = Object.fromEntries([...document.querySelectorAll("[id]")].map(node => [node.id,node]));
+let cursor = 0, choices = new Map(), dirty = false;
+
+function decisionRows() {
+  return rows.filter(r => choices.has(r.id)).map(r => ({
+    id:r.id, reading:r.reading, choice:choices.get(r.id)
+  }));
+}
+function reviewedRows() {
+  return rows.filter(r => Number.isInteger(choices.get(r.id))).map(r => ({
+    id:r.id, audio:r.audio, reading:r.reading, word:r.word, split:r.split, particle:true,
+    source_id:r.source_id, source_start:r.source_start, source_end:r.source_end,
+    dictionary_accents:r.dictionary_accents, timing_source:r.timing_source,
+    mora:r.mora, observed_accent:choices.get(r.id), accent_source:"listening review"
+  }));
+}
+function parseDecisions(text) {
+  const restored = new Map();
+  for (const line of text.split(/\r?\n/).filter(s=>s.trim())) {
+    const {id,reading,choice} = JSON.parse(line);
+    const row = rows.find(r=>r.id===id);
+    if (!row || row.reading!==reading || restored.has(id) ||
+       !(choice==="skip" || (Number.isInteger(choice) && choice>=0 && choice<row.patterns.length))) {
+      throw Error("Invalid decision or different batch.");
+    }
+    restored.set(id,choice);
+  }
+  return restored;
+}
+function update() {
+  const value = choices.get(rows[cursor].id);
+  for (const [i,button] of [...ui.options.children].entries()) {
+    button.setAttribute("aria-pressed", String(value === i));
+  }
+  ui.skip.setAttribute("aria-pressed",String(value === "skip"));
+  ui.reset.disabled = value === undefined;
+  const n = reviewedRows().length;
+  ui.export.disabled = !n;
+  ui.count.textContent = n + " reviewed · " + (choices.size-n) + " skipped · " + (rows.length-choices.size) + " remaining";
+}
+function choose(value) {
+  const id = rows[cursor].id;
+  if (value === undefined) choices.delete(id);
+  else choices.set(id,value);
+  dirty = true;
+  ui.note.textContent = "Unsaved decisions. Save to resume later.";
+  update();
+}
+function render() {
+  const r = rows[cursor];
+  ui.prev.disabled = cursor === 0;
+  ui.next.disabled = cursor === rows.length-1;
+  ui.position.textContent = (cursor+1) + " / " + rows.length;
+  ui.word.textContent = r.word;
+  ui.reading.textContent = r.mora.map(m => m.kana).join(" ・ ");
+  ui.sentence.textContent = r.text.replaceAll(" ","");
+  ui.clip.src = r.audio;
+  ui.full.src = r.context_url;
+  ui.source.textContent = r.source_id + " · " + r.source_start.toFixed(2) + "–" + r.source_end.toFixed(2) + " s";
+  ui.evidence.open = false;
+  ui.options.replaceChildren();
+  r.patterns.forEach((levels,i) => {
+    const button = document.createElement("button");
+    button.append(i ? i + " · After " + r.mora[i-1].kana : "0 · Flat");
+    const pattern = document.createElement("span");
+    pattern.textContent = levels;
+    button.append(pattern);
+    button.onclick = () => choose(i);
+    ui.options.append(button);
+  });
+  const label = i => i + " (" + r.patterns[i] + ")";
+  ui.dictionary.textContent = "UniDic suggests " + r.dictionary_accents.map(label).join(" or ");
+  ui.estimate.textContent = r.acoustic_estimate.length ? "Contour estimate " + r.acoustic_estimate.map(label).join(" or ") : "No clear contour estimate.";
+  ui.plot.replaceChildren();
+  const notes = r.mora.filter(m => m.hz).map(m => 12*Math.log2(m.hz));
+  const mid = (Math.min(...notes)+Math.max(...notes))/2;
+  const range = Math.max(4, Math.max(...notes)-Math.min(...notes));
+  r.mora.forEach(m => {
+    const cell = document.createElement("div");
+    const graph = document.createElement("i");
+    if (m.hz) {
+      const dot = document.createElement("span");
+      dot.style.bottom = (50 + 72*(12*Math.log2(m.hz)-mid)/range) + "%";
+      graph.append(dot);
+    }
+    const kana = document.createElement("b");
+    kana.textContent = m.kana;
+    const hz = document.createElement("small");
+    hz.textContent = m.hz ? Math.round(m.hz)+" Hz" : "–";
+    cell.append(graph,kana,hz);
+    ui.plot.append(cell);
+  });
+  update();
+}
+function download(name, records) {
+  const a = document.createElement("a");
+  const blob = new Blob(records.map(r => JSON.stringify(r)+"\n"),{type:"application/x-ndjson"});
+  a.href = URL.createObjectURL(blob);
+  a.download = name;
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href),30000);
+}
+ui.clip.onplay = () => ui.full.pause();
+ui.full.onplay = () => ui.clip.pause();
+ui.prev.onclick = () => { cursor--; render(); };
+ui.next.onclick = () => { cursor++; render(); };
+ui.skip.onclick = () => choose("skip");
+ui.reset.onclick = () => choose(undefined);
+ui.save.onclick = () => {
+  download("decisions.jsonl",decisionRows());
+  dirty = false;
+  ui.note.textContent = "Keep decisions.jsonl to resume this batch.";
+};
+ui.export.onclick = () => {
+  download("reviewed.jsonl",reviewedRows());
+  ui.note.textContent = "Use this batch directory as the audio root for reviewed.jsonl.";
+};
+ui.load.onchange = async () => {
+  const file = ui.load.files[0];
+  ui.load.value = "";
+  if (!file) return;
+  try {
+    const restored = parseDecisions(await file.text());
+    if (dirty && !confirm("Replace unsaved choices with this file?")) return;
+    choices = restored;
+    dirty = false;
+    cursor = Math.max(0,rows.findIndex(r=>!choices.has(r.id)));
+    render();
+    ui.note.textContent = "Decisions restored.";
+  } catch (error) {
+    ui.note.textContent = "Could not load decisions. " + error.message;
+  }
+};
+window.onbeforeunload = e => { if (dirty) { e.preventDefault(); e.returnValue = true; } };
+render();
+</script>
+</html>
