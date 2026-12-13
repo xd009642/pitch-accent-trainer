@@ -27,6 +27,12 @@ rm -r -- "$deps"
 
 For a browser check, try both themes above and below 740 px. Tab through the upload and recording controls and check that long phrases scroll within their charts. The DOM tests do not measure layout or exercise microphone permissions.
 
+## Microphone countdown
+
+1. With a prompt selected, press **Record** and grant microphone access. Check that the dimmed page stays behind the countdown and the sentence remains legible below the number. During warm-up, **Cancel** and Escape should each discard the take without sending an analysis request.
+2. Let the countdown finish. Check that 3, 2 and 1 appear in order, then the dialog clears at **Speak now** and focus moves to **Stop recording**. The pitch guide should still show the same prompt.
+3. Clear the prompt and start again. The previous sentence should be absent. Interrupt the microphone during warm-up and check that the dialog clears and a retry is possible.
+
 ## Reference visibility check
 
 1. Select 雨が and wait for **Target pitch** to show HLL. Upload `japanese.wav` with this short prompt. The reference should stay visible above the alignment warning.

@@ -51,6 +51,33 @@ h3 { font-size: 21px; }
 .transport { border-top: 1px solid var(--grid); padding-top: 12px; }
 .buttons > * { flex: 1 1 auto; }
 #record { flex-grow: 2; }
+#countdown {
+  width: min(30rem, calc(100% - 2 * var(--gutter)));
+  max-height: calc(100dvh - 2 * var(--gutter));
+  padding: clamp(16px, 4vmin, 32px);
+  border: 1px solid var(--ink);
+  border-top: 5px solid var(--action);
+  background: var(--surface);
+  color: var(--ink);
+  text-align: center;
+}
+#countdown::backdrop {
+  background: rgb(26 30 34 / 65%);
+  backdrop-filter: grayscale(1);
+}
+#countdown-number {
+  margin-block: 0.08em 0.14em;
+  font: 700 clamp(76px, 26vmin, 168px)/1 var(--display);
+  font-variant-numeric: tabular-nums;
+  color: var(--action);
+}
+#countdown-prompt:not(:empty) {
+  margin-bottom: 1em;
+  font-size: clamp(20px, 4vmin, 28px);
+  font-weight: 600;
+  text-wrap: balance;
+}
+#cancel-countdown { min-width: 8rem; min-height: 44px; }
 #archive-options { margin-top: var(--unit); }
 #archive-options p { margin-left: 29px; }
 #status:not(:empty), #sound-hint:not(:empty) { margin-top: var(--unit); font-weight: bold; }

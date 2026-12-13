@@ -530,6 +530,12 @@ function choose(drill) {
   updatePreview();
 }
 
+ui["cancel-countdown"].addEventListener("click", () => recorder.stop());
+ui.countdown.addEventListener("cancel", event => {
+  event.preventDefault();
+  recorder.stop();
+});
+
 ui.record.addEventListener("click", async () => {
   if (recorder) {
     recorder.stop();
@@ -545,6 +551,7 @@ ui.record.addEventListener("click", async () => {
   let context, stream, worklet;
   function release() {
     window.removeEventListener("pagehide", cancel);
+    ui.countdown.close();
     if (worklet) {
       worklet.onprocessorerror = null;
       worklet.port.onmessage = null;
@@ -564,6 +571,7 @@ ui.record.addEventListener("click", async () => {
   function cancel() {
     release();
     status("");
+    ui.record.focus({ preventScroll: true });
   }
   function interrupted() {
     release();
@@ -589,8 +597,20 @@ ui.record.addEventListener("click", async () => {
     }
     function showCue() {
       const seconds = recording.countdown;
-      ui["record-label"].textContent = seconds ? "Cancel · " + seconds : "Stop recording";
-      status(seconds ? "Get ready… " + seconds : "Speak now.");
+      if (seconds) {
+        ui["countdown-number"].textContent = seconds;
+        if (!ui.countdown.open) {
+          status("");
+          ui["record-label"].textContent = "Get ready";
+          ui["countdown-prompt"].textContent = ui.prompt.value.trim() || ui.reading.value.trim();
+          ui.countdown.showModal();
+        }
+      } else {
+        ui.countdown.close();
+        ui["record-label"].textContent = "Stop recording";
+        status("Speak now.");
+        ui.record.focus({ preventScroll: true });
+      }
     }
     worklet.port.onmessage = ({data: block}) => {
       if (block === null) {

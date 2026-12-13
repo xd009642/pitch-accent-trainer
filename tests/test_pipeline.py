@@ -381,12 +381,12 @@ class HttpTests(unittest.TestCase):
     @unittest.skipUnless(shutil.which("node"), "requires Node")
     def test_microphone_warmup(self):
         """Exclude startup clipping, keep an early onset and allow the full speaking time."""
-        for rate, block, seconds in ((44100, 2048, 2.5), (48000, 997, 17)):
+        for rate, block, seconds in ((44100, 2048, 3.5), (48000, 997, 18)):
             with self.subTest(rate=rate, block=block):
                 audio = np.zeros(int(rate * seconds), dtype=np.float32)
                 audio[: rate // 20] = 1
-                audio[round(rate * 1.9) : 2 * rate] = -0.25
-                audio[2 * rate :] = 0.5
+                audio[round(rate * 2.9) : 3 * rate] = -0.25
+                audio[3 * rate :] = 0.5
                 result = subprocess.run(
                     [
                         "node",
@@ -403,7 +403,7 @@ class HttpTests(unittest.TestCase):
                     self.assertEqual(wav.getnchannels(), 1)
                     self.assertEqual(wav.getsampwidth(), 2)
                     samples = np.frombuffer(wav.readframes(wav.getnframes()), "<i2")
-                expected = audio[round(rate * 1.75) : round(rate * 16.5)]
+                expected = audio[round(rate * 2.75) : round(rate * 17.5)]
                 np.testing.assert_array_equal(samples, expected * 32768)
 
     def test_practice_interactions(self):

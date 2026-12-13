@@ -2,7 +2,7 @@
 globalThis.PracticeRecording = class {
   constructor(rate) {
     this.rate = rate;
-    this.cue = 2 * rate;
+    this.cue = 3 * rate;
     // Keep a little room tone for speakers who anticipate the cue.
     this.lead = Math.round(rate / 4);
     this.position = 0;
