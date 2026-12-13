@@ -300,6 +300,7 @@ class HttpTests(unittest.TestCase):
         mora_model=None,
         reazon_dir=None,
         archive=None,
+        praat=False,
     ):
         """Run the real HTTP handler on a connected stream with no listener."""
 
@@ -337,12 +338,42 @@ class HttpTests(unittest.TestCase):
             mora_model=mora_model,
             reazon_dir=reazon_dir,
             archive=archive,
+            praat=praat,
         )
         response = http.client.HTTPResponse(
             Streams(streams.output.getvalue()), method=method
         )
         response.begin()
         return response.status, response.headers, response.read()
+
+    def test_praat_is_optional_and_can_be_changed_for_a_retry(self):
+        """The same recording can be reanalyzed with a different pitch setting."""
+        available = importlib.util.find_spec("parselmouth") is not None
+        _, _, body = self.request("GET", "/api/practice")
+        config = json.loads(body)
+        self.assertEqual(config["praat_available"], available)
+        self.assertFalse(config["praat"])
+        path = "/api/analyze?" + urlencode(
+            dict(prompt=EXAMPLE, reading="", target="", particle="false")
+        )
+        data = SAMPLE.read_bytes()
+        status, _, body = self.request(
+            "POST", path + "&praat=false", data, praat=available
+        )
+        self.assertEqual(status, 200, body)
+        original = json.loads(body)
+        self.assertEqual(original["pitch_tracker"], "sequence")
+        status, _, body = self.request("POST", path + "&praat=true", data)
+        if not available:
+            self.assertEqual(status, 503)
+            self.assertIn("praat-parselmouth", json.loads(body)["error"])
+            return
+        self.assertEqual(status, 200, body)
+        recovered = json.loads(body)
+        self.assertEqual(recovered["pitch_tracker"], "sequence+praat")
+        for before, after in zip(original["f0"], recovered["f0"], strict=True):
+            if before[1] is not None:
+                self.assertEqual(before, after)
 
     def test_browser_bindings_and_local_assets(self):
         """Both server modes must serve every linked resource and bind each control once."""

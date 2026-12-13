@@ -36,6 +36,28 @@ python3 -m pitch_accent analyze your-recording.wav --prompt 'すみません注�
 
 If NumPy is missing, install the project in a virtual environment with `python -m pip install -e .`. See [model setup](models.md) for ZIPA phone-to-kana recognition and Japanese kana CTC. Both models support a blank prompt or a supplied reading.
 
+## Optional pitch recovery
+
+The sequence tracker runs by default using NumPy. To try Praat alongside
+it, install the optional dependency in the environment that runs the app.
+
+```sh
+python -m pip install '.[practice,praat]'
+python -m pitch_accent serve
+```
+
+Open **Customize the reading and target** and tick **Recover missing pitch
+with Praat**. Use **Analyze again** to compare the same take. This choice
+applies to subsequent takes in the tab, including autoplay. Restarting the
+page restores the server default. Start with
+`python -m pitch_accent serve --praat` to turn the checkbox on by default. The same flag works with
+`analyze` and `record`. The checkbox is hidden when the dependency is absent.
+
+Praat can supply a missing reading close to a voiced frame. It can also
+report voicing in a naturally devoiced sound. See the [comparison on
+recorded speech](f0-tracking.md). The result and saved analysis identify
+the selected tracker in `pitch_tracker` as `sequence` or `sequence+praat`.
+
 ## Try the local recognizer
 
 The server automatically selects the [combined recognizer](context-experiments.md) when the two ZIPA heads and ReazonSpeech K2 v2 are available. When ZIPA hears more than six mora, the recognizer [checks a wider set of readings against the audio](candidate-generation.md#choosing-a-rule-for-practice). An explicit model takes precedence. For `analyze` and `record`, select the combined model explicitly.

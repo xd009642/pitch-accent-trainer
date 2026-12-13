@@ -10,6 +10,7 @@ requires-python = ">=3.11"
 dependencies = ["numpy>=1.26,<3"]
 
 [project.optional-dependencies]
+praat = ["praat-parselmouth>=0.4.7,<0.5"]
 ctc = ["onnxruntime>=1.23,<2"]
 practice = ["onnxruntime>=1.23,<2", "unidic-lite==1.0.8", "pyopenjtalk-plus>=0.4.1.post10,<0.5"]
 zipa = ["sherpa-onnx>=2.0.4,<3"]

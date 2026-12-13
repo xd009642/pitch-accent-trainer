@@ -207,34 +207,143 @@ def lag_differences(frames, comparison):
     return np.maximum(original + shifted - 2 * cross[:, 1 : longest + 1], 0)
 
 
-def pitch_track(audio, floor=65, ceiling=450):
-    """YIN difference function with a level gate and no F0 fill across silence."""
-    return _yin(audio, floor, ceiling, 0.25)
+def _yin_differences(audio, longest):
+    """Normalized differences at every lag, for frames above the level gate."""
+    comparison = 384
+    width = comparison + longest
+    # Attenuate handling rumble and upper harmonics before comparing periods.
+    frequencies = np.fft.rfftfreq(len(audio), 1 / RATE)
+    band = -np.expm1(-((frequencies / 55) ** 2)) * np.exp(
+        -0.5 * (frequencies / 650) ** 2
+    )
+    signal = np.fft.irfft(np.fft.rfft(audio) * band, n=len(audio))
+    padded = np.pad(signal, (width // 2, width - width // 2))
+    frames = sliding_window_view(padded, width)[::HOP]
+    rms = np.sqrt(np.mean(frames**2, axis=1))
+    active = np.flatnonzero(rms >= max(float(np.quantile(rms, 0.90)) * 0.06, 0.00007))
+    diffs = lag_differences(frames[active], comparison)
+    normalized = (
+        diffs * np.arange(1, longest + 1) / np.maximum(diffs.cumsum(axis=1), 1e-12)
+    )
+    return len(frames), active, normalized
+
+
+def _sequence_pitch(audio, floor, ceiling):
+    # Include both neighbors when refining a minimum at the pitch floor.
+    n, active, normalized = _yin_differences(audio, int(RATE / floor) + 2)
+    row, lag = np.where(
+        (normalized[:, 1:-1] < normalized[:, :-2])
+        & (normalized[:, 1:-1] <= normalized[:, 2:])
+        & (normalized[:, 1:-1] < 0.35)
+    )
+    lag += 1
+    a, b, c = (normalized[row, lag + offset] for offset in (-1, 0, 1))
+    hz = RATE / (lag + 1 + 0.5 * (a - c) / (a - 2 * b + c))
+    valid = (hz >= floor) & (hz <= ceiling)
+    return _sequence(n, active[row[valid]], hz[valid], b[valid])
+
+
+def _sequence(n, frames, hz, dip):
+    if not frames.size:
+        return np.zeros(n)
+    # Local minima arrive in increasing lag order. Reserve state zero for
+    # unvoiced, then pack only the candidates present in each frame.
+    counts = np.bincount(frames, minlength=n)
+    ranks = 1 + np.arange(len(frames)) - np.repeat(counts.cumsum() - counts, counts)
+    shape = (n, counts.max() + 1)
+    log_hz = np.zeros(shape)
+    log_hz[frames, ranks] = np.log2(hz)
+    cost = np.full(shape, np.inf)
+    cost[:, 0] = 0
+    # A pure tone also fits multiples of its period. Prefer the shortest
+    # period unless the longer one has a better fit or temporal support.
+    octaves = log_hz[frames, 1] - log_hz[frames, ranks]
+    cost[frames, ranks] = dip + 0.045 * octaves - 0.32
+    switch = 0.12
+    # A short falling vowel can move 60 cents per hop. Charging every
+    # such step can make even a coherent glide lose to the unvoiced path.
+    # Cap the cost at breaking and restarting voicing. A real sustained
+    # register change should be able to outweigh a single jump.
+    distance = np.abs(log_hz[1:, :, None] - log_hz[:-1, None, :])
+    transition = np.minimum(1.3 * np.maximum(distance - 0.05, 0), 2 * switch)
+    transition[:, :, 0] = switch
+    transition[:, 0, :] = switch
+    transition[:, 0, 0] = 0
+    cost[0, 1:] += switch
+    cost[-1, 1:] += switch
+    back = np.empty(shape, dtype=np.intp)
+    for t in range(1, n):
+        paths = transition[t - 1] + cost[t - 1]
+        back[t] = paths.argmin(axis=1)
+        cost[t] += paths.min(axis=1)
+    best = np.empty(n, dtype=np.intp)
+    best[-1] = cost[-1].argmin()
+    for t in range(n - 1, 0, -1):
+        best[t - 1] = back[t, best[t]]
+    values = log_hz[np.arange(n), best]
+    adjacent = np.abs(np.diff(values)) < np.log2(1.35)
+    supported = np.r_[False, adjacent] | np.r_[adjacent, False]
+    return np.where((best != 0) & supported, np.exp2(values), 0)
+
+
+def load_praat():
+    """Keep the native Praat dependency optional for sequence-only practice."""
+    try:
+        import parselmouth
+    except ImportError as exc:
+        raise RuntimeError(
+            "Install praat-parselmouth in the practice environment to enable Praat recovery."
+        ) from exc
+    return parselmouth
+
+
+def praat_pitch(audio, floor=65, ceiling=450):
+    parselmouth = load_praat()
+    pitch = parselmouth.Sound(audio, sampling_frequency=RATE).to_pitch_ac(
+        time_step=STEP, pitch_floor=floor, pitch_ceiling=ceiling
+    )
+    # Praat centers its first full analysis window inside the recording.
+    # Nearest-neighbor sampling preserves gaps and leaves the edges unvoiced.
+    times = np.arange(len(audio) // HOP + 1) * STEP
+    f0 = np.zeros(len(times))
+    first = round(pitch.x1 / STEP)
+    f0[first : first + pitch.n_frames] = pitch.selected_array["frequency"]
+    return times, f0
+
+
+def _recover_edges(hz, other):
+    # Require support within 30 ms and one semitone. Only the original
+    # sequence can support a new frame, so extensions cannot propagate.
+    windows = sliding_window_view(np.pad(hz, 3), 7)
+    tolerance = 2 ** (1 / 12)
+    agrees = (windows >= other[:, None] / tolerance) & (
+        windows <= other[:, None] * tolerance
+    )
+    extend = (other > 0) & (hz == 0) & agrees.any(axis=1)
+    return np.where(extend, other, hz)
+
+
+def pitch_track(audio, floor=65, ceiling=450, *, praat=False):
+    """Track a sequence of YIN minima, optionally recovering nearby voiced frames."""
+    f0 = _sequence_pitch(audio, floor, ceiling)
+    times = np.arange(len(f0)) * STEP
+    if praat:
+        _, other = praat_pitch(audio, floor, ceiling)
+        f0 = _recover_edges(f0, other)
+    return times, f0
 
 
 def _yin(audio, floor, ceiling, threshold):
-    longest = int(RATE / floor)
+    """Independent frame estimates for the short-vowel second pass.
+
+    A second sequence pass could discard the same weak endpoints. The caller
+    checks these against a continuous voiced core before accepting them.
+    """
     shortest = int(RATE / ceiling)
-    comparison = 384
-    width = comparison + longest
-    # Smooth harmonics that make it hard to resolve the lowest periodic component.
-    freqs = np.fft.rfftfreq(len(audio), 1 / RATE)
-    band = -np.expm1(-((freqs / 55) ** 2)) * np.exp(-0.5 * (freqs / 650) ** 2)
-    signal = np.fft.irfft(np.fft.rfft(audio) * band, n=len(audio))
-    frames = sliding_window_view(np.pad(signal, width // 2), width)[::HOP]
-    time = np.arange(len(frames)) * STEP
-    rms = np.sqrt(np.mean(frames**2, axis=1))
-    gate = max(float(np.quantile(rms, 0.90)) * 0.06, 0.00007)
-    values = np.zeros(len(frames))
-    active = np.flatnonzero(rms >= gate)
-    if not len(active):
-        return time, values
-    differences = lag_differences(frames[active], comparison)
-    for i, difference in zip(active, differences, strict=True):
-        cumulative = np.cumsum(difference)
-        normalized = (
-            difference * np.arange(1, longest + 1) / np.maximum(cumulative, 1e-12)
-        )
+    n, active, differences = _yin_differences(audio, int(RATE / floor))
+    time = np.arange(n) * STEP
+    values = np.zeros(n)
+    for i, normalized in zip(active, differences, strict=True):
         minima = (
             np.flatnonzero(
                 (normalized[1:-1] < normalized[:-2])

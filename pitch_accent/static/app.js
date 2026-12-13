@@ -319,6 +319,7 @@ function render(data) {
   ui.result.hidden = false;
   ui["result-title"].textContent = "Your pitch";
   ui.method.textContent = data.accent?.model ? `${data.method} · ${data.accent.model}` : data.method;
+  if (data.pitch_tracker === "sequence+praat") ui.method.textContent += " · Praat recovery";
   const voiced = data.mora.filter(mora => mora.hz !== null).length;
   const drop = data.drop;
   let summary = `${voiced} of ${data.mora.length} mora with measurable pitch.`;
@@ -465,7 +466,7 @@ function updateControls() {
   ui.autoplay.setAttribute("aria-pressed", String(!!autoplay));
   ui["autoplay-prompt"].hidden = !autoplay;
   for (const control of [ui.prompt, ui.reading, ui.target, ui.particle, ui.recognize, ui.random, ui.correct, ui["use-transcript"],
-    ui.archive, ui.file, ui.sample, ui.guide, ui["read-seconds"],
+    ui.archive, ui.file, ui.sample, ui.guide, ui.praat, ui["read-seconds"],
     ...ui.drills.querySelectorAll("button"), ...ui["mora-clips"].querySelectorAll("button")]) {
     control.disabled = locked || control.dataset.unavailable === "true";
   }
@@ -485,6 +486,7 @@ async function analyzeTake() {
     const query = new URLSearchParams({
       prompt: ui.prompt.value, reading: ui.reading.value, target: ui.target.value,
       particle: String(ui.particle.checked),
+      praat: String(ui.praat.checked),
     });
     const headers = { "Content-Type": "application/octet-stream" };
     if (takeMetadata && ui.archive.checked) {
@@ -752,6 +754,8 @@ async function initialize() {
   const response = await fetch("/api/practice");
   if (!response.ok) throw new Error("Could not load the practice prompts.");
   const config = await response.json();
+  ui["praat-option"].hidden = !config.praat_available;
+  ui.praat.checked = config.praat;
   ui["archive-options"].hidden = !config.archive;
   ui["native-speaker"].checked = false;
   ui.archive.checked = false;

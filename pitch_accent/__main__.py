@@ -10,7 +10,7 @@ import re
 import sys
 from urllib.parse import parse_qs, urlsplit
 
-from .acoustics import MAX_SECONDS, decode
+from .acoustics import MAX_SECONDS, decode, load_praat
 from .archive import PRACTICE, save_audio, save_analysis
 from .analysis import DRILLS, analyze, analyze_audio
 from .capture import capture_wav
@@ -40,6 +40,7 @@ class PracticeHandler(BaseHTTPRequestHandler):
         reazon_dir=None,
         accent_model=None,
         dictionary_dir=None,
+        praat=False,
         sample=None,
         collection=None,
         archive=None,
@@ -51,6 +52,7 @@ class PracticeHandler(BaseHTTPRequestHandler):
         self.reazon_dir = reazon_dir
         self.accent_model = accent_model
         self.dictionary_dir = dictionary_dir
+        self.praat = praat
         self.sample = sample
         self.collection = collection
         self.archive = archive
@@ -138,6 +140,8 @@ class PracticeHandler(BaseHTTPRequestHandler):
                     or self.zipa_dir is not None
                     or self.mora_model is not None,
                     "dictionary": self.dictionary_dir is not None,
+                    "praat_available": find_spec("parselmouth") is not None,
+                    "praat": self.praat,
                     "sentences": mecari.available or has_frontend(),
                 },
             )
@@ -182,7 +186,7 @@ class PracticeHandler(BaseHTTPRequestHandler):
                 return self.json_reply(
                     413, {"error": "Choose a recording smaller than 8 MiB."}
                 )
-            fields = parse_qs(request.query, max_num_fields=4)
+            fields = parse_qs(request.query, max_num_fields=5)
             self.connection.settimeout(20)
             if collecting:
                 data = self.rfile.read(size)
@@ -196,6 +200,9 @@ class PracticeHandler(BaseHTTPRequestHandler):
                 key: fields.get(key, [""])[0] for key in ("prompt", "reading", "target")
             }
             options["particle"] = fields.get("particle") == ["true"]
+            if "praat" in fields and fields["praat"] not in (["true"], ["false"]):
+                raise ValueError("Expected true or false for Praat recovery.")
+            praat = fields["praat"] == ["true"] if "praat" in fields else self.praat
             data = self.rfile.read(size)
             if len(data) != size:
                 raise ValueError("Incomplete recording. Try again.")
@@ -212,6 +219,7 @@ class PracticeHandler(BaseHTTPRequestHandler):
                     reazon_dir=self.reazon_dir,
                     accent_model=self.accent_model,
                     dictionary_dir=self.dictionary_dir,
+                    praat=praat,
                 )
             except (ValueError, RuntimeError) as exc:
                 status = 422 if isinstance(exc, ValueError) else 503
@@ -241,6 +249,11 @@ class PracticeHandler(BaseHTTPRequestHandler):
 
 
 def model_arguments(parser):
+    parser.add_argument(
+        "--praat",
+        action="store_true",
+        help="recover missing pitch near voiced frames using praat-parselmouth",
+    )
     models = parser.add_mutually_exclusive_group()
     models.add_argument("--model-dir", type=Path)
     models.add_argument(
@@ -375,6 +388,8 @@ def main():
 
     try:
         if args.action != "collect":
+            if args.praat:
+                load_praat()
             if args.action == "serve" and not (
                 args.mora_model or args.model_dir or args.zipa_dir or args.reazon_dir
             ):
@@ -428,6 +443,7 @@ def main():
                 reazon_dir=args.reazon_dir,
                 accent_model=args.accent_model,
                 dictionary_dir=args.dictionary_dir,
+                praat=args.praat,
             )
             if args.action == "analyze" or args.json:
                 print(json.dumps(result, ensure_ascii=False, indent=2))
@@ -460,6 +476,7 @@ def main():
                 reazon_dir=args.reazon_dir,
                 accent_model=args.accent_model,
                 dictionary_dir=args.dictionary_dir,
+                praat=args.praat,
                 sample=demo,
                 archive=None if args.no_archive else PRACTICE,
             )

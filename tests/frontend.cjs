@@ -36,7 +36,7 @@ window.fetch = async (path, options) => {
   assert.equal(pathname, "/api/analyze");
   assert.equal(options.method, "POST");
   assert.equal(word, get("prompt").value);
-  requests.push({ word, headers: options.headers });
+  requests.push({ word, headers: options.headers, praat: searchParams.get("praat") });
   return Response.json(reply.body, { status: reply.status });
 };
 
@@ -106,6 +106,9 @@ async function exercise() {
   assert.ok(get("result").hidden);
   assert.ok(!get("retry").disabled);
   assert.equal(requests[0].headers["X-Practice-Native-Speaker"], undefined);
+  assert.equal(requests[0].praat, "false");
+  assert.equal(get("praat-option").hidden, !config.body.praat_available);
+  if (config.body.praat_available) get("praat").click();
   URL.revokeObjectURL(get("player").src);
 
   // A new prompt (including a kana-only correction) must collapse the previous
@@ -145,6 +148,7 @@ async function exerciseAutoplay() {
   window.setTimeout = (fn, ms) => schedule(fn, ms === 8000 ? 50 : ms);
   auto.click();
   assert.ok(native.disabled && get("record").disabled);
+  assert.ok(get("praat").disabled);
   auto.click();
   await delay(100);
   assert.equal(tracks.length, 0);
@@ -167,6 +171,7 @@ async function exerciseAutoplay() {
   await until(() => get("prompt").value !== first);
   assert.ok(tracks[0].stopped);
   const saved = requests[1];
+  assert.equal(saved.praat, String(config.body.praat_available));
   assert.equal(saved.word, first);
   assert.equal(saved.headers["X-Practice-Native-Speaker"], "true");
   await until(() => dialog.open);

@@ -315,6 +315,7 @@ def analyze_audio(
     reazon_dir=None,
     accent_model=None,
     dictionary_dir=None,
+    praat=False,
 ):
     if sum(bool(value) for value in (model_dir, zipa_dir, mora_model)) > 1:
         raise ValueError("Select one recognition model.")
@@ -404,7 +405,7 @@ def analyze_audio(
             "Too few mora have usable timings. Check the reading and record again."
         )
 
-    times, f0 = pitch_track(audio)
+    times, f0 = pitch_track(audio, praat=praat)
     boundaries = {p["offset"] for p in phrases}
     excluded = reduced.keys() | uncertain
     # Each backend returns half-open intervals. CTC permits gaps across pauses.
@@ -502,6 +503,7 @@ def analyze_audio(
             for t, hz in zip(times, f0)
         ],
         "pitch_reference_hz": round(pitch_reference, 1),
+        "pitch_tracker": "sequence+praat" if praat else "sequence",
         "feedback": feedback,
         "accent": accent,
         "drop": observed_drop(pitches)
