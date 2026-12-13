@@ -160,7 +160,7 @@ def _lengthens(kana, following):
     return following == "ー" or following in VOWEL_STRETCH.get(kana[-1], "")
 
 
-def aligned_pitches(times, f0, spans, mora, reduced, boundaries=()):
+def aligned_pitches(times, f0, spans, mora, reduced, boundaries=(), *, audio=None):
     """Refine early CTC endpoints only where an actual voiced run supports it."""
     pitches = mora_pitches(times, f0, spans, mora)
     for i, kana in enumerate(mora):
@@ -235,6 +235,20 @@ def aligned_pitches(times, f0, spans, mora, reduced, boundaries=()):
         if across_cut.max() < 1.20 * across_cut.min():
             spans[i, 1] = stop
             pitches[i] = float(np.median(across_cut))
+    if (
+        audio is not None
+        and len(mora) == 2
+        and None in pitches
+        and not reduced
+        and 1 not in boundaries
+        and spans[0, 1] == spans[1, 0]
+        and _lengthens(*mora)
+    ):
+        # Moving the shared cut changes both measurement windows. Replace
+        # them together only if two disjoint groups of frames support it.
+        pair = short_vowel_pitches(audio, times, f0, spans)
+        if None not in pair:
+            return pair
     return pitches
 
 
@@ -335,15 +349,9 @@ def analyze_audio(
     boundaries = {p["offset"] for p in phrases}
     # Each backend returns half-open intervals. CTC permits gaps across pauses.
     if mora_model and not alignment_warning:
-        pitches = aligned_pitches(times, f0, spans, mora, reduced, boundaries)
-        if (
-            pitches == [None, None]
-            and not reduced
-            and 1 not in boundaries
-            and spans[0, 1] == spans[1, 0]
-            and _lengthens(*mora)
-        ):
-            pitches = short_vowel_pitches(audio, times, f0, spans)
+        pitches = aligned_pitches(
+            times, f0, spans, mora, reduced, boundaries, audio=audio
+        )
     else:
         pitches = mora_pitches(times, f0, spans, mora)
     if not np.any(f0 > 0) or (

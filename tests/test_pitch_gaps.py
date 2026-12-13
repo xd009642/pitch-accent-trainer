@@ -46,6 +46,38 @@ class GapTests(unittest.TestCase):
 
 
 class ShortVowelTests(unittest.TestCase):
+    def test_one_missing_beat_can_move_the_shared_boundary_in_either_direction(self):
+        """A falling glide can leave only two frames on either side of the cut."""
+        time = np.arange(40) / 100
+        for start, stop, cut in [(16, 22, 0.19), (18, 26, 0.21)]:
+            with self.subTest(start=start):
+                track = np.zeros_like(time)
+                track[start:stop] = 123 - 3 * np.arange(stop - start)
+                spans = np.array([[0.05, 0.20], [0.20, 0.29]])
+                pitches = aligned_pitches(
+                    time, track, spans, ["きょ", "ー"], {}, audio=np.zeros(RATE)
+                )
+                self.assertEqual(pitches, [120, 111])
+                np.testing.assert_allclose(spans, [[0.05, cut], [cut, 0.29]])
+
+    def test_failed_or_ineligible_recovery_keeps_the_measured_beat(self):
+        """An incomplete pair is preferable to losing a valid Hz value or bridging a gap."""
+        time = np.arange(40) / 100
+        for stop, mora, boundaries, reduced in [
+            (20, ["きょ", "ー"], set(), {}),
+            (22, ["きょ", "ー"], {1}, {}),
+            (22, ["きょ", "ー"], set(), {1: "ー"}),
+            (22, ["きょ", "り"], set(), {}),
+        ]:
+            track = np.zeros_like(time)
+            track[16:stop] = 110
+            spans = np.array([[0.05, 0.20], [0.20, 0.29]])
+            pitches = aligned_pitches(
+                time, track, spans, mora, reduced, boundaries, audio=np.zeros(RATE)
+            )
+            self.assertEqual(pitches, [110, None])
+            self.assertEqual(spans[0, 1], 0.20)
+
     def test_a_brief_glide_across_the_cut_preserves_direction(self):
         """The early and late measurements must follow the signal, including a rise."""
         for duration, start, end in (

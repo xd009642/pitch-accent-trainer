@@ -70,9 +70,15 @@ def equivalent(a, b, previous):
     )
 
 
-def support(mora, tokens, logits):
+def support(mora, tokens, logits, *offsets):
     ids = [tokens.index(k) for k in mora]
     scores = alternatives(logits, ids)
+    if offsets:
+        # Emissions can move between frames. Pool normalized edit probabilities
+        # by mora so each view has equal weight, including for the alternative.
+        views = np.stack([scores, *(alternatives(x, ids) for x in offsets)])
+        views -= np.logaddexp.reduce(views, axis=2, keepdims=True)
+        scores = np.logaddexp.reduce(views, axis=0)
     evidence = []
     for i, (kana, row) in enumerate(zip(mora, scores, strict=True)):
         same = [

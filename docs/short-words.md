@@ -4,9 +4,11 @@
 
 On three microphone takes of 今日, the combined recognizer returned きょー twice and きよー once. The two correct readings still produced errors because the brief voiced part of the vowel straddled the estimated boundary. Neither mora retained three pitch estimates inside its usual measurement window.
 
-When both measurements fail on an aligned two-mora long vowel, the analyzer now looks for six consecutive 10 ms frame estimates at the boundary, allowing one frame of timing correction. At least four consecutive estimates must pass the ordinary YIN check. Up to two edge estimates can use a normalized difference threshold of 0.35 instead of 0.25. A gap or a step above 1.5 semitones between frames prevents recovery. The two medians use separate groups of three estimates. The analysis skips this pass across phrase boundaries, gaps in alignment, contractions and reading warnings.
+When either measurement is missing on an aligned two-mora long vowel, the analyzer looks for six consecutive 10 ms frame estimates at the boundary, allowing one frame of timing correction. At least four consecutive estimates must pass the ordinary YIN check. Up to two edge estimates can use a normalized difference threshold of 0.35 instead of 0.25. A gap or a step above 1.5 semitones between frames prevents recovery. The two medians use separate groups of three estimates. A successful recovery recomputes both measurements because the boundary can move. A failed recovery preserves any existing measurement and the original boundary. The analysis skips this pass across phrase boundaries, gaps in alignment, contractions and reading warnings.
 
 Reanalysis returned falls of 112.9 to 103.7 Hz and 108.8 to 97.8 Hz. The きよー take still triggered the mismatch warning and received no grade. These recordings guided the fix. Two short runs of voicing cannot establish the naturalness of the accent, and the warning alone cannot distinguish a pronunciation difference from recognition error.
+
+Across seven saved 今日 takes, this rule recovered one more complete pair, giving 116.9 and 108.4 Hz for a take that previously had only the first pitch. The other partial take had disjoint voiced runs. It retained its single 81.4 Hz measurement. In the [recording margin study](short-specialist.md#pitch-and-recording-margins), complete pairs without warnings rose from 56 to 82 across 119 versions of the same seven takes.
 
 ## Word extraction
 
@@ -46,4 +48,4 @@ The following results use beam decoding and count insertions, deletions and subs
 | Third-round learner drills, combined recognizer | 11 | 48 | 5 | 5 |
 | Isolated 今日, combined recognizer | 3 | 6 | 2 | 2 |
 
-Of 395 Common Voice test clips with two to four reference mora, three failed speech detection. Both combined systems matched 291 whole clips exactly. The paired ZIPA exact count fell from 174 to 164, despite the lower edit count. The large crop improvement did not transfer reliably to the app. A follow-up should vary recording margins and include naturally isolated speech, with whole-clip accuracy and sentence performance checked before deployment.
+Of 395 Common Voice test clips with two to four reference mora, three failed speech detection. Both combined systems matched 291 whole clips exactly. The paired ZIPA exact count fell from 174 to 164, despite the lower edit count. The large crop improvement did not transfer reliably to the app. The [short-utterance specialist study](short-specialist.md) tests variable recording margins, simulated microphones and pause-separated speech, including whole-clip accuracy and sentence performance.

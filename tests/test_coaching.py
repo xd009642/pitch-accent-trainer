@@ -47,6 +47,17 @@ class AcousticTests(unittest.TestCase):
         self.assertEqual(first[1], "き")
         self.assertGreater(last[0], 0.99)
 
+    def test_offsets_average_probabilities_and_the_competing_sound(self):
+        """An extra blank frame or a constant logit shift cannot change a view's weight."""
+        tokens = ["", "き", "り", "し"]
+        first = np.log([[0.01, 0.60, 0.35, 0.04]])
+        other = np.log([[0.05, 0.10, 0.10, 0.75]])
+        later = np.vstack(([100, 0, 0, 0], other))
+        for views in [(first, other, later, other + 20), (later, first, other, other)]:
+            ((value, competitor),) = support(["き"], tokens, *views)
+            self.assertAlmostEqual(value, (0.60 + 3 * 0.10) / 4)
+            self.assertEqual(competitor, "し")
+
     def test_reduction_requires_acoustic_evidence(self):
         """Both みている and みてる are possible. Only the short form loses a beat."""
         tokens = ["", "み", "て", "い", "る"]

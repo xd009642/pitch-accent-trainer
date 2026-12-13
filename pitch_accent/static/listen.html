@@ -6,32 +6,46 @@
 <title>日本語の発音評価</title>
 <style>
 /* REDLINE */
-main { max-width: 680px; padding-top: 36px; }
-h1 { font-size: clamp(28px, 5vw, 40px); }
-h2 { font-size: 19px; line-height: 1.5; margin: 12px 0; }
-p { margin: 12px 0 24px; color: var(--muted); }
+main { max-width: 660px; padding-top: clamp(14px, 4vw, 32px); }
+h1 { font-size: clamp(24px, 5vw, 34px); }
+h2 { font-size: clamp(19px, 4vw, 22px); line-height: 1.5; margin: 12px 0 6px; }
+p { margin: 8px 0 16px; color: var(--muted); }
 #count { color: var(--action); }
 audio, progress { width: 100%; accent-color: var(--action); }
-audio { margin: 12px 0; }
-label { display: block; padding: 9px 0; font: inherit; }
-#choices label { display: flex; align-items: center; min-height: 46px; cursor: pointer; }
-#choices label:has(:disabled) { cursor: default; color: var(--muted); }
+audio { margin: 4px 0 10px; }
+label { display: block; padding: 6px 0; font: inherit; }
+#choices label, .check { display: flex; align-items: center; min-height: 44px; cursor: pointer; }
+#choices label:has(:disabled), .check:has(:disabled) { cursor: default; color: var(--muted); }
 #choices label:has(:checked) { background: var(--action); color: var(--on-action); }
 #choices label:focus-within { outline: 3px solid var(--ink); }
 input[type=radio] { flex: none; margin: 0 12px; width: 18px; height: 18px; }
-nav { margin-top: 24px; }
+fieldset { border: 0; margin: 0; padding: 0; min-width: 0; }
+nav { margin-top: 20px; }
+#help { font-size: 15px; margin-bottom: 8px; }
+#finish { margin-top: 16px; }
 </style>
 <main>
 <h1>日本語の発音評価</h1>
-<p>日本語を母語とする方へ。音声ごとに、発音やアクセント、リズムを含めた全体の自然さを評価してください。録音の音質は評価に含めないでください。何度でも再生できます。</p>
+<p id="intro"></p>
 <section class="stage" id="panel">
-<div class="data" id="count"></div>
-<progress id="progress"></progress>
+<div class="row" aria-live="polite"><span id="phase"></span><span class="data" id="count"></span></div>
+<progress id="progress" aria-label="全体の進み具合"></progress>
+<h2 id="question"></h2>
+<p id="help"></p>
 <audio controls id="audio"></audio>
-<h2>日本語の発音はどのくらい自然ですか？</h2>
+<fieldset id="answer" aria-labelledby="question" disabled>
+<div id="dictation" hidden>
+<label for="heard">聞こえた言葉（かな・漢字どちらでも可）</label>
+<input type="text" id="heard" maxlength="300" autocomplete="off" spellcheck="false">
+<label class="check"><input type="radio" name="missing" id="unclear">言葉を聞き取れなかった</label>
+<label class="check"><input type="radio" name="missing" id="skip">録音の問題などで判断できない</label>
+</div>
+<div id="rating">
 <div id="choices"></div>
 <label for="note">気になった音や言葉（任意）</label>
 <input type="text" id="note" maxlength="300" autocomplete="off">
+</div>
+</fieldset>
 <nav class="row"><button id="back">戻る</button><button class="primary" id="next">次へ</button></nav>
 </section>
 <section hidden class="stage" id="finish">
@@ -39,58 +53,103 @@ nav { margin-top: 24px; }
 <p>下のボタンで回答を保存し、保存したファイルを依頼者にお送りください。</p>
 <a class="button primary" id="download">回答を保存</a>
 </section>
-<p>回答は自動送信されません。最後に回答ファイルを保存してください。画面を閉じると途中の回答は消えます。</p>
+<p class="muted">回答は自動送信されません。最後に回答ファイルを保存してください。画面を閉じると途中の回答は消えます。</p>
 </main>
 <script>
-const {study,sounds} = __STUDY__;
+const {study,sounds,detailed} = __STUDY__;
 const el = id => document.getElementById(id);
 const listener = Array.from(crypto.getRandomValues(new Uint8Array(12)), b => b.toString(16).padStart(2,"0")).join("");
-const ratings = {};
-for (let i = sounds.length-1; i > 0; i--) {
-  const j = Math.floor(Math.random()*(i+1));
-  [sounds[i],sounds[j]] = [sounds[j],sounds[i]];
+const ratings = Object.fromEntries(sounds.map(([id]) => [id, detailed ? {comments:{}} : {}]));
+function shuffle(items) {
+  for (let i = items.length-1; i > 0; i--) {
+    const j = Math.floor(Math.random()*(i+1));
+    [items[i],items[j]] = [items[j],items[i]];
+  }
+  return items;
 }
-let pos = 0;
-const labels = ["1　とても不自然","2　やや不自然","3　どちらともいえない","4　やや自然","5　とても自然","音質などの理由で判断できない"];
+const questions = {
+  heard: ["聞き取り","何と聞こえましたか？","聞こえたとおりに書いてください。一部だけでも構いません。"],
+  score: ["全体","日本語の発音は全体としてどのくらい自然ですか？","細かな点にこだわらず、全体の印象でお答えください。"],
+  sounds: ["母音・子音","母音や子音の発音はどのくらい自然ですか？","一つひとつの音の響きや発音に注目してください。"],
+  pitch: ["アクセント","言葉の高低アクセントはどのくらい自然ですか？","声の高さそのものではなく、言葉の中での音の上がり下がりに注目してください。"],
+  timing: ["リズム","話すリズムはどのくらい自然ですか？","音の長さ、話す速さ、間の取り方に注目してください。"]
+};
+const phases = detailed ? ["heard","score",...shuffle(["sounds","pitch","timing"])] : ["score"];
+const order = phases.map(() => shuffle(sounds.map(([id]) => id)));
+const clips = Object.fromEntries(sounds);
+const labels = ["1　とても不自然","2　やや不自然","3　どちらともいえない","4　やや自然","5　とても自然","判断できない"];
+el("intro").textContent = "日本語を母語とする方へ。静かな場所で、録音の音質は評価に含めずにお答えください。"
+  + (detailed ? "同じ"+sounds.length+"件の音声を、質問を変えて5回に分けて聞きます。" : "")
+  + "最後まで聞くと回答できます。何度でも再生できます。";
+let block = 0, pos = 0;
+function current() { return ratings[order[block][pos]]; }
 function show() {
-  const [id,wav] = sounds[pos];
-  el("audio").src = "data:audio/wav;base64,"+wav;
+  const field = phases[block];
+  const answer = current();
+  const value = answer[field];
+  const writing = field === "heard";
+  const last = pos === sounds.length-1;
+  const [name,question,help] = questions[field];
+  el("audio").src = "data:audio/wav;base64,"+clips[order[block][pos]];
+  el("phase").textContent = (detailed ? "第"+(block+1)+"部　" : "")+name;
+  el("question").textContent = question;
+  el("help").textContent = help;
   el("count").textContent = (pos+1)+" / "+sounds.length;
-  el("progress").max = sounds.length;
-  el("progress").value = pos+1;
-  el("note").value = ratings[id]?.note ?? "";
+  el("progress").max = sounds.length*phases.length;
+  el("progress").value = block*sounds.length + pos+1;
+  el("answer").disabled = el("next").disabled = value === undefined;
   el("back").disabled = pos === 0;
-  el("next").disabled = !ratings[id];
-  el("next").textContent = pos+1 === sounds.length ? "完了" : "次へ";
-  el("choices").replaceChildren();
-  labels.forEach((text,i) => {
-    const label=document.createElement("label");
-    const radio=document.createElement("input");
-    radio.type="radio";
-    radio.name="rating";
-    const score=i===5 ? null : i+1;
-    radio.checked=ratings[id]?.score===score;
-    radio.disabled=!ratings[id];
-    radio.onchange=()=>{
-      ratings[id]={score,note:el("note").value};
-      el("next").disabled=false;
-    };
-    label.append(radio,text);
-    el("choices").append(label);
-  });
+  el("next").textContent = !last ? "次へ" : block+1 < phases.length ? "次の部へ" : "完了";
+  el("dictation").hidden = !writing;
+  el("rating").hidden = writing;
+  if (writing) {
+    el("heard").value = value ?? "";
+    el("skip").checked = value === null;
+    el("unclear").checked = value === "";
+  } else {
+    el("note").value = (detailed ? answer.comments[field] : answer.note) ?? "";
+    el("choices").replaceChildren();
+    labels.forEach((text,i) => {
+      const label=document.createElement("label");
+      const radio=document.createElement("input");
+      radio.type="radio";
+      radio.name="rating";
+      const score=i===5 ? null : i+1;
+      radio.checked=value===score;
+      radio.onchange=()=>{
+        answer[field]=score;
+        el("next").disabled=false;
+      };
+      label.append(radio,text);
+      el("choices").append(label);
+    });
+  }
 }
-el("audio").onended=()=>document.querySelectorAll("input[type=radio]").forEach(r=>r.disabled=false);
+el("audio").onended=()=>{ el("answer").disabled=false; };
+el("heard").oninput=()=>{
+  el("skip").checked=el("unclear").checked=false;
+  current().heard=el("heard").value.trim() || undefined;
+  el("next").disabled=current().heard===undefined;
+};
+for (const id of ["skip","unclear"]) el(id).onchange=()=>{
+  el("heard").value="";
+  current().heard=id==="skip" ? null : "";
+  el("next").disabled=false;
+};
 el("note").oninput=()=>{
-  const entry=ratings[sounds[pos][0]];
-  if (entry) entry.note=el("note").value;
+  if (detailed) current().comments[phases[block]]=el("note").value;
+  else current().note=el("note").value;
 };
 el("back").onclick=()=>{pos--; show();};
 el("next").onclick=()=>{
   if (++pos < sounds.length) return show();
+  // Keep earlier judgments sealed once the listener learns the next task.
+  pos=0;
+  if (++block < phases.length) return show();
   el("audio").pause();
   el("panel").hidden=true;
   el("finish").hidden=false;
-  const json=JSON.stringify({study,listener,ratings});
+  const json=JSON.stringify({study,listener,ratings,phases,order});
   el("download").href=URL.createObjectURL(new Blob([json],{type:"application/json"}));
   el("download").download="ratings-"+listener+".json";
 };

@@ -44,12 +44,16 @@ def level(audio):
     return np.sqrt(np.quantile(np.mean(frames**2, axis=1), 0.9))
 
 
-def noise(audio, rng, snr):
-    freq = np.fft.rfftfreq(len(audio), 1 / RATE)
-    spectrum = np.fft.rfft(rng.standard_normal(len(audio)))
+def _pink_noise(length, rng, snr, reference_level):
+    freq = np.fft.rfftfreq(length, 1 / RATE)
+    spectrum = np.fft.rfft(rng.standard_normal(length))
     spectrum[0] = 0
-    pink = np.fft.irfft(spectrum / np.sqrt(np.maximum(freq, 60)), n=len(audio))
-    return audio + pink * (level(audio) * 10 ** (-snr / 20) / rms(pink))
+    pink = np.fft.irfft(spectrum / np.sqrt(np.maximum(freq, 60)), n=length)
+    return pink * (reference_level * 10 ** (-snr / 20) / rms(pink))
+
+
+def noise(audio, rng, snr):
+    return audio + _pink_noise(len(audio), rng, snr, level(audio))
 
 
 def room(audio, rng):

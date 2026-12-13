@@ -110,13 +110,18 @@ def _candidate_reading(text):
     return kana
 
 
-def rerank(hypotheses, zipa):
-    """Pool homophones before applying the ZIPA agreement score once per reading."""
+def _reading_weights(hypotheses):
+    """Pool homophones before applying any acoustic score to a reading."""
     candidates = {}
     for text, weight in hypotheses:
         kana = _candidate_reading(text)
         if kana:
             candidates[kana] = np.logaddexp(candidates.get(kana, -np.inf), weight)
+    return candidates
+
+
+def rerank(hypotheses, zipa):
+    candidates = _reading_weights(hypotheses)
     if not candidates:
         return zipa, True
     units = tokenize_mora(zipa) if zipa else []

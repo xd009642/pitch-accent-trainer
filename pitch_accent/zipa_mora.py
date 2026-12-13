@@ -162,6 +162,27 @@ class PracticeEvidence:
     reductions: dict[int, str]
 
 
+def short_utterance(seconds, heard, acoustic):
+    # A short typed prompt must never make a longer recording eligible.
+    return seconds <= 1.1 and all(
+        not s or len(tokenize_mora(s)) <= 6 for s in (heard, acoustic)
+    )
+
+
+def _offset_logits(session, audio, primary):
+    # The original pass supplies offset zero of the 20 ms emission step.
+    for ms in (5, 10, 15):
+        shifted = np.pad(audio, (ms * RATE // 1000, 0))
+        try:
+            speech, _ = trim(shifted)
+        except ValueError:
+            # Marginal speech can fail detection on a different frame grid.
+            # Only the original recording determines whether the take is valid.
+            continue
+        frames = speech_frames(session, shifted, speech)
+        yield acoustics(frames, primary)[0]
+
+
 def recognize_practice(audio, reading, directory, reazon_dir=None):
     speech, _ = trim(audio)
     session, primary, secondary, lm = practice_model(directory)
@@ -206,7 +227,11 @@ def recognize_practice(audio, reading, directory, reazon_dir=None):
     evidence = {}
     if not warning:
         positions = anchors if reduced else range(len(mora))
-        evidence = dict(zip(positions, support(mora, tokens, logits), strict=True))
+        offsets = ()
+        if short_utterance(len(speech) / RATE, heard, acoustic):
+            offsets = _offset_logits(session, audio, primary)
+        values = support(mora, tokens, logits, *offsets)
+        evidence = dict(zip(positions, values, strict=True))
     if reduced:
         # Preserve dictionary indices. A collapsed beat has no audio to replay
         # and must never borrow its neighbor's pitch or count toward pace.
