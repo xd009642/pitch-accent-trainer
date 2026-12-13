@@ -9,6 +9,7 @@ import numpy as np
 
 from pitch_accent.guide import pitch_plan
 from pitch_accent.reazon import (
+    _select_reading,
     advance,
     compare,
     disambiguate,
@@ -96,6 +97,30 @@ class TransducerTests(unittest.TestCase):
             guesses = [("電車か", -0.5), ("電車が", -0.5 - margin)]
             self.assertEqual(rerank(guesses, "でんしゃが"), (expected, False))
         self.assertEqual(rerank([("猫", -8)], "でんしゃが"), ("ねこ", False))
+
+    def test_sentence_audio_breaks_a_close_tie_between_lexical_readings(self):
+        """Both particles differ from ZIPA's も. Only が has frame support."""
+        units = tokenize_mora("でんしゃもきます")
+        tokens = ["", "で", "ん", "しゃ", "が", "き", "ま", "す", "か"]
+        # Seven frames leave exactly one alignment for each seven-mora reading.
+        logits = np.eye(len(tokens))[1:8] * 15
+        for margin, expected in [(0.5, "でんしゃがきます"), (4, "でんしゃかきます")]:
+            guesses = [("電車か来ます", -1), ("電車が来ます", -1 - margin)]
+            with self.subTest(margin=margin):
+                self.assertEqual(
+                    _select_reading(guesses, units, (logits, tokens, None)), expected
+                )
+
+    def test_unscorable_shortlist_preserves_agreement(self):
+        """Too few frames or an incomplete model vocabulary leave the text vote intact."""
+        guesses = [("電車か来ます", -1), ("電車が来ます", -1.5)]
+        units = tokenize_mora("でんしゃがきます")
+        for frames, tokens in [(6, ["", *units, "か"]), (8, ["", *units])]:
+            with self.subTest(frames=frames):
+                scores = (np.zeros((frames, len(tokens))), tokens, None)
+                self.assertEqual(
+                    _select_reading(guesses, units, scores), "でんしゃがきます"
+                )
 
     def test_unreadable_first_choice_does_not_discard_the_rest_of_the_beam(self):
         """Try a readable alternative or an IPADIC letter before using the fallback."""

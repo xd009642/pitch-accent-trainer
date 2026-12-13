@@ -38,7 +38,7 @@ If NumPy is missing, install the project in a virtual environment with `python -
 
 ## Try the local recognizer
 
-The server automatically selects the [combined recognizer](context-experiments.md) when the two ZIPA heads and ReazonSpeech K2 v2 are available. An explicit model takes precedence. For `analyze` and `record`, select the combined model explicitly.
+The server automatically selects the [combined recognizer](context-experiments.md) when the two ZIPA heads and ReazonSpeech K2 v2 are available. When ZIPA hears more than six mora, the recognizer [checks a wider set of readings against the audio](candidate-generation.md#choosing-a-rule-for-practice). An explicit model takes precedence. For `analyze` and `record`, select the combined model explicitly.
 
 ```sh
 python -m pitch_accent analyze your-recording.wav --reazon-dir models/reazon-k2

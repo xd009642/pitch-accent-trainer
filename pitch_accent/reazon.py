@@ -130,16 +130,32 @@ def _reading_weights(hypotheses):
     return candidates
 
 
-def rerank(hypotheses, zipa):
+def _select_reading(hypotheses, units, scores=None):
     candidates = _reading_weights(hypotheses)
-    if not candidates:
-        return zipa, True
-    units = tokenize_mora(zipa) if zipa else []
+    if len(candidates) < 2:
+        return next(iter(candidates), None)
+    readings = {kana: tokenize_mora(kana) for kana in candidates}
     # One log unit per mora edit was selected on FLEURS development audio.
-    best = max(
-        candidates, key=lambda k: candidates[k] - edit_distance(units, tokenize_mora(k))
-    )
-    return best, False
+    for kana, mora in readings.items():
+        candidates[kana] -= edit_distance(units, mora)
+    if scores is not None:
+        logits, tokens, _ = scores
+        # A custom head may lack tokens for one of the competing readings.
+        if not set(tokens).issuperset(m for mora in readings.values() for m in mora):
+            return max(candidates, key=candidates.get)
+        paths = [mora_ids(mora, tokens) for mora in readings.values()]
+        acoustic = sequence_scores(logits, paths)
+        # When every path is impossible, keep the text and agreement scores.
+        if np.isfinite(acoustic).any():
+            for kana, weight in zip(candidates, acoustic, strict=True):
+                candidates[kana] += 0.1 * weight
+    return max(candidates, key=candidates.get)
+
+
+def rerank(hypotheses, zipa):
+    """Score agreement for benchmarks that only have cached ZIPA readings."""
+    best = _select_reading(hypotheses, tokenize_mora(zipa) if zipa else [])
+    return best or zipa, best is None
 
 
 def disambiguate(text, default, logits, tokens, dictionary_dir=None):
@@ -202,12 +218,16 @@ def load_transducer(directory):
 
 
 def combine(model, audio, zipa, scores, dictionary_dir=None):
-    guesses = model.hypotheses(model.encode(audio), 4)
-    kana, fallback = rerank(guesses, zipa)
+    # Wider search cost exact matches on short drills. Gate on independent
+    # ZIPA mora so a typed prompt cannot steer the recognizer.
+    units = tokenize_mora(zipa) if zipa else []
+    sentence = len(units) > 6
+    guesses = model.hypotheses(model.encode(audio), 12 if sentence else 4)
+    kana = _select_reading(guesses, units, scores if sentence else None)
     # Only attach a lexical pitch target to a spelling of the winning reading.
     transcript = (
         None
-        if fallback
+        if kana is None
         else next(text for text, _ in guesses if _candidate_reading(text) == kana)
     )
     if transcript:
@@ -217,8 +237,8 @@ def combine(model, audio, zipa, scores, dictionary_dir=None):
         top_transcript=guesses[0][0],
         transcript=transcript,
         zipa=zipa,
-        reading=kana,
-        fallback=fallback,
+        reading=kana or zipa,
+        fallback=kana is None,
     )
 
 

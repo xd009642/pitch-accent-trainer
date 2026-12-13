@@ -112,3 +112,5 @@ median voiced pitch in the 101–121 Hz range. The local `pilot.jsonl` and
 Agreement with the current model favors examples it already handles.
 Review a sample of disagreements before adopting this filter for training.
 No model weights changed during either experiment.
+
+The [Emilia transfer experiment](emilia-transfer.md) compares seven fine-tuning recipes and checks the selected model against these target boundaries and pitch labels.
