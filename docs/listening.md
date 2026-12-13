@@ -6,6 +6,8 @@ The local practice page saves microphone recordings by default. Clear **Save mic
 
 Each decoded recording has its own directory under `recordings/practice-v1/`. The saved ID starts with the eight characters shown on the page. Each directory contains a 16 kHz mono PCM `audio.wav` and a timestamped JSON file for each analysis. **Analyze again** with saving enabled records corrections against the same audio. The input fields, transcript, target, method, timing, pitch, feedback and scores stay together. Analysis errors are also retained for review. The original browser encoding is discarded. Keep the whole directory private. To forget a take, remove its directory and any listening studies made from it. There is no automatic expiry.
 
+Each new practice take stores the **Native Japanese speaker** checkbox as a top-level `native_speaker` boolean. Changing the checkbox affects future recordings. Corrections retain the original tag. A missing or null value means the speaker status is unknown. The tag stays in the private study key and is hidden from listeners.
+
 ## Sample a listening round
 
 From the project root, run the following with the practice Python environment and the local models. Omit the output directory to get a new random directory under `recordings/listening/` each time.

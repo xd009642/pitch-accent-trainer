@@ -78,7 +78,25 @@ h3 { font-size: 21px; }
   text-wrap: balance;
 }
 #cancel-countdown { min-width: 8rem; min-height: 44px; }
-#archive-options { margin-top: var(--unit); }
+#autoplay-prompt {
+  margin-bottom: 12px;
+  font-size: clamp(20px, 4cqi, 26px);
+  font-weight: 600;
+  text-wrap: balance;
+}
+#autoplay-options, #archive-options { margin-top: var(--unit); }
+#read-seconds {
+  min-height: 44px;
+  margin-left: 4px;
+  padding-inline: 8px;
+  border: 1px solid var(--edge);
+  border-radius: var(--radius);
+  background: var(--surface);
+  color: inherit;
+  font: inherit;
+}
+#archive-options .row { row-gap: 0; }
+#archive-options .check:has(:disabled) { color: var(--muted); cursor: default; }
 #archive-options p { margin-left: 29px; }
 #status:not(:empty), #sound-hint:not(:empty) { margin-top: var(--unit); font-weight: bold; }
 .error { color: var(--action); }

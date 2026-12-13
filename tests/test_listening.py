@@ -128,11 +128,19 @@ class ListeningTests(unittest.TestCase):
         with TemporaryDirectory() as temp:
             root = Path(temp)
 
-            def add(n, prompt):
+            def add(n, prompt, native=None):
                 folder = save_audio(root / "practice-v1", f"{n:032x}", audio)
-                save_analysis(folder, dict(prompt="非公開"), {"error": "first"})
                 save_analysis(
-                    folder, dict(prompt=prompt), {"error": "failed alignment"}
+                    folder,
+                    dict(prompt="非公開"),
+                    {"error": "first"},
+                    native_speaker=native,
+                )
+                save_analysis(
+                    folder,
+                    dict(prompt=prompt),
+                    {"error": "failed alignment"},
+                    native_speaker=native,
                 )
 
             def build(name, count):
@@ -169,6 +177,7 @@ class ListeningTests(unittest.TestCase):
                 prompt="雨が",
                 reading="あめが",
                 particle=True,
+                native_speaker=False,
             )
             (drills / "manifest.jsonl").write_text(json.dumps(record) + "\n")
             first = build("first", 2)
@@ -176,10 +185,18 @@ class ListeningTests(unittest.TestCase):
             self.assertEqual(
                 {t["prompt"] for t in first["clips"].values()}, {"今日", "雨が"}
             )
-            add(3, "駅")
+            add(3, "駅", native=True)
             second = build("second", 8)
             self.assertEqual(len(second["clips"]), 4)
             self.assertEqual(len({t["take"] for t in second["clips"].values()}), 4)
+            native = [
+                t["prompt"] for t in second["clips"].values() if t.get("native_speaker")
+            ]
+            self.assertEqual(native, ["駅"])
+            drill = next(
+                t for t in second["clips"].values() if t["take"] == "hidden-id"
+            )
+            self.assertIs(drill["native_speaker"], False)
             self.assertEqual(
                 {t["warning"] for t in second["clips"].values()},
                 {"No saved analysis", "failed alignment"},
@@ -191,6 +208,7 @@ class ListeningTests(unittest.TestCase):
                 "雨が",
                 "failed alignment",
                 "pitch_match",
+                "native_speaker",
             ]:
                 self.assertNotIn(hidden, page)
             self.assertEqual(

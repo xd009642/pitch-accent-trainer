@@ -172,6 +172,11 @@ class PracticeHandler(BaseHTTPRequestHandler):
                 415, {"error": "Send audio as application/octet-stream."}
             )
         try:
+            native = self.headers.get("X-Practice-Native-Speaker")
+            if native is not None and (take is None or native not in ("true", "false")):
+                raise ValueError(
+                    "Expected a true or false tag on a saved practice take."
+                )
             size = int(self.headers.get("Content-Length", "0"))
             if not 0 < size <= MAX_BYTES:
                 return self.json_reply(
@@ -212,7 +217,12 @@ class PracticeHandler(BaseHTTPRequestHandler):
                 status = 422 if isinstance(exc, ValueError) else 503
                 result = {"error": str(exc)}
             if folder:
-                save_analysis(folder, options, result)
+                save_analysis(
+                    folder,
+                    options,
+                    result,
+                    native_speaker=None if native is None else native == "true",
+                )
                 result["saved_take"] = take
         except ValueError as exc:
             return self.json_reply(422, {"error": str(exc)})

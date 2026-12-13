@@ -5,7 +5,7 @@ const { join } = require("node:path");
 const { setTimeout: delay } = require("node:timers/promises");
 const { JSDOM, VirtualConsole } = require("jsdom");
 
-const { config, previews, silence, failure, analyses } = JSON.parse(readFileSync(0, "utf8"));
+const { config, previews, silence, failure, success, analyses } = JSON.parse(readFileSync(0, "utf8"));
 const read = name => readFileSync(join(__dirname, "../pitch_accent/static", name), "utf8");
 const consoleEvents = new VirtualConsole();
 consoleEvents.on("jsdomError", error => {
@@ -13,6 +13,7 @@ consoleEvents.on("jsdomError", error => {
   if (!error.message.includes("HTMLMediaElement.prototype.pause")) throw error;
 });
 const { window } = new JSDOM(read("index.html"), {
+  pretendToBeVisual: true,
   url: "http://127.0.0.1:8765/", runScripts: "outside-only", virtualConsole: consoleEvents,
 });
 const { document } = window;
@@ -20,17 +21,55 @@ const get = id => document.getElementById(id);
 const pattern = () => Array.from(document.querySelectorAll("#preview-curves .level"),
   label => label.textContent).join("");
 
+const requests = [];
+let reply = failure;
 window.URL = URL;
+window.Blob = Blob;
 window.fetch = async (path, options) => {
   const { pathname, searchParams } = new URL(path, window.location);
   const word = searchParams.get("prompt");
-  if (pathname === "/api/practice") return Response.json(config.body);
+  // Use prompts with reviewed preview fixtures even without a local deck.
+  if (pathname === "/api/practice") return Response.json({
+    ...config.body, archive: true, sentence_pool: config.body.drills,
+  });
   if (pathname === "/api/preview") return Response.json(previews[word].body);
   assert.equal(pathname, "/api/analyze");
   assert.equal(options.method, "POST");
   assert.equal(word, get("prompt").value);
-  return Response.json(failure.body, { status: failure.status });
+  requests.push({ word, headers: options.headers });
+  return Response.json(reply.body, { status: reply.status });
 };
+
+// jsdom has no microphone, audio worklet or modal dialog. Drive the actual
+// sample-based countdown and WAV encoder through the worklet message port.
+let capture;
+const tracks = [];
+window.navigator.mediaDevices = {
+  async getUserMedia() {
+    const track = { stop() { this.stopped = true; } };
+    tracks.push(track);
+    return { getTracks: () => [track], getAudioTracks: () => [track] };
+  },
+};
+window.AudioContext = class {
+  sampleRate = 16000;
+  audioWorklet = { addModule() {} };
+  resume() {}
+  close() {}
+  createMediaStreamSource() { return { connect: node => node }; }
+};
+window.AudioWorkletNode = class {
+  constructor() { capture = this; }
+  connect() {}
+  disconnect() {}
+  port = {
+    close() {},
+    postMessage: () => queueMicrotask(() => this.port.onmessage({ data: null })),
+  };
+};
+const dialog = get("countdown");
+dialog.showModal = () => { dialog.open = true; };
+dialog.close = () => { dialog.open = false; };
 
 async function until(condition) {
   for (let i = 0; i < 100; i++) {
@@ -66,6 +105,7 @@ async function exercise() {
   assert.equal(pattern(), drills.at(-1).target);
   assert.ok(get("result").hidden);
   assert.ok(!get("retry").disabled);
+  assert.equal(requests[0].headers["X-Practice-Native-Speaker"], undefined);
   URL.revokeObjectURL(get("player").src);
 
   // A new prompt (including a kana-only correction) must collapse the previous
@@ -92,5 +132,96 @@ async function exercise() {
       assert.equal(window.guideParams().get("reading"), "なな");
     }
   }
+  await exerciseAutoplay();
+}
+
+async function exerciseAutoplay() {
+  const auto = get("autoplay");
+  const native = get("native-speaker");
+  assert.ok(!native.checked && !native.disabled);
+  native.click();
+  const schedule = window.setTimeout;
+  get("read-seconds").value = "8";
+  window.setTimeout = (fn, ms) => schedule(fn, ms === 8000 ? 50 : ms);
+  auto.click();
+  assert.ok(native.disabled && get("record").disabled);
+  auto.click();
+  await delay(100);
+  assert.equal(tracks.length, 0);
+
+  reply = success;
+  auto.click();
+  const first = get("prompt").value;
+  assert.equal(get("autoplay-prompt").textContent, first);
+  assert.equal(tracks.length, 0);
+  await until(() => dialog.open);
+  assert.equal(get("countdown-prompt").textContent, first);
+  for (const n of [3, 2, 1]) {
+    assert.equal(get("countdown-number").textContent, String(n));
+    capture.port.onmessage({ data: new Float32Array(16000) });
+  }
+  assert.ok(!dialog.open);
+  assert.equal(get("record-label").textContent, "Stop recording");
+  assert.equal(requests.length, 1);
+  get("record").click();
+  await until(() => get("prompt").value !== first);
+  assert.ok(tracks[0].stopped);
+  const saved = requests[1];
+  assert.equal(saved.word, first);
+  assert.equal(saved.headers["X-Practice-Native-Speaker"], "true");
+  await until(() => dialog.open);
+  get("cancel-countdown").click();
+  assert.ok(!dialog.open && tracks[1].stopped);
+  assert.equal(auto.getAttribute("aria-pressed"), "false");
+  assert.equal(requests.length, 2);
+
+  // Cancelling the next sentence should leave the last recording ready for
+  // correction, even if the next person has changed the speaker setting.
+  native.click();
+  get("retry").click();
+  await until(() => !get("retry").disabled);
+  assert.deepEqual(requests[2], saved);
+
+  auto.click();
+  await until(() => dialog.open);
+  Object.defineProperty(document, "hidden", { value: true, configurable: true });
+  document.dispatchEvent(new window.Event("visibilitychange"));
+  assert.ok(!dialog.open && tracks[2].stopped);
+  assert.equal(auto.getAttribute("aria-pressed"), "false");
+  delete document.hidden;
+
+  const request = window.navigator.mediaDevices.getUserMedia;
+  let allow;
+  window.navigator.mediaDevices.getUserMedia = () => new Promise(resolve => { allow = resolve; });
+  auto.click();
+  await until(() => allow);
+  auto.click();
+  allow(await request());
+  await until(() => !get("record").disabled);
+  assert.ok(tracks[3].stopped && !dialog.open);
+
+  // A failed take must show the error and wait for the speaker to retry.
+  window.navigator.mediaDevices.getUserMedia = request;
+  reply = failure;
+  auto.click();
+  await until(() => dialog.open);
+  capture.port.onmessage({ data: new Float32Array(4 * 16000) });
+  get("record").click();
+  await until(() => !get("retry").disabled);
+  assert.equal(get("status").textContent, failure.body.error);
+  assert.equal(auto.getAttribute("aria-pressed"), "false");
+  assert.equal(requests.at(-1).headers["X-Practice-Native-Speaker"], "false");
+  assert.notEqual(requests.at(-1).headers["X-Practice-Take"], saved.headers["X-Practice-Take"]);
+
+  get("archive").click();
+  assert.ok(native.disabled);
+  get("record").click();
+  await until(() => dialog.open);
+  capture.port.onmessage({ data: new Float32Array(4 * 16000) });
+  get("record").click();
+  await until(() => !get("retry").disabled);
+  assert.equal(requests.at(-1).headers["X-Practice-Take"], undefined);
+  assert.equal(requests.at(-1).headers["X-Practice-Native-Speaker"], undefined);
+  URL.revokeObjectURL(get("player").src);
 }
 exercise().finally(() => window.close());

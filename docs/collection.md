@@ -24,6 +24,8 @@ The browser requests mono audio with echo cancellation, automatic gain control a
 
 The WAV filenames identify the prompt and round. The server rebuilds the JSONL indexes from those files at startup and after each save. If you discover a bad take after saving, stop the server, move its WAV outside the folder and restart. The first missing prompt comes up again. Keep the directory private.
 
+For a single speaker, an optional `recordings/learner-v1/speaker.json` containing `{"native_speaker": false}` or `{"native_speaker": true}` tags every drill when the server rebuilds the indexes. Use the practice page for sessions with different speakers so each take gets its own tag.
+
 | File | Use |
 | --- | --- |
 | `manifest.jsonl` | All accepted takes, including timestamps and intended readings |

@@ -65,6 +65,7 @@
           <p>Record or upload audio to see your contour here.</p>
         </div>
         <div class="transport">
+          <p id="autoplay-prompt" lang="ja" aria-live="polite" hidden></p>
           <div class="buttons">
             <button type="button" id="record" class="primary" aria-pressed="false">
               <span class="record-dot" aria-hidden="true"></span><span id="record-label">Record</span>
@@ -79,8 +80,22 @@
               Hear pitch tones
             </button>
           </div>
+          <div id="autoplay-options" class="row" hidden>
+            <button type="button" id="autoplay" aria-pressed="false">Start autoplay</button>
+            <label>Reading time
+              <select id="read-seconds">
+                <option value="3">3 s</option>
+                <option value="5" selected>5 s</option>
+                <option value="8">8 s</option>
+                <option value="12">12 s</option>
+              </select>
+            </label>
+          </div>
           <div id="archive-options" hidden>
-            <label class="check"><input type="checkbox" id="archive"> Save microphone takes on this device</label>
+            <div class="row">
+              <label class="check"><input type="checkbox" id="archive"> Save microphone takes on this device</label>
+              <label class="check"><input type="checkbox" id="native-speaker" autocomplete="off"> Native Japanese speaker</label>
+            </div>
             <p class="muted">Audio and feedback stay in recordings/practice-v1. Uploads and samples are excluded.</p>
           </div>
           <p id="status" role="status" aria-live="polite"></p>

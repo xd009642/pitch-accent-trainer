@@ -407,7 +407,7 @@ class HttpTests(unittest.TestCase):
                 np.testing.assert_array_equal(samples, expected * 32768)
 
     def test_practice_interactions(self):
-        """A failed take must leave the selected target visible and ready to retry."""
+        """Exercise uploads and repeated microphone takes with handler responses."""
         if (
             not shutil.which("node")
             or subprocess.run(
@@ -437,6 +437,12 @@ class HttpTests(unittest.TestCase):
             "POST", "/api/analyze?" + urlencode({"prompt": last["word"]}), silence
         )
         self.assertEqual(failure["status"], 422)
+        success = response(
+            "POST",
+            "/api/analyze?" + urlencode({"prompt": EXAMPLE}),
+            SAMPLE.read_bytes(),
+        )
+        self.assertEqual(success["status"], 200)
         analyses = []
         model, reazon = bundled_models(SAMPLE.parent)
         if model and SAMPLE.is_file():
@@ -462,6 +468,7 @@ class HttpTests(unittest.TestCase):
                     previews=previews,
                     silence=b64encode(silence).decode(),
                     failure=failure,
+                    success=success,
                     analyses=analyses,
                 )
             ),
@@ -501,6 +508,33 @@ class HttpTests(unittest.TestCase):
             self.assertEqual(len(records), 2)
             self.assertTrue(records[0]["error"])
             self.assertEqual(records[-1]["analysis"]["prompt"], EXAMPLE)
+
+    def test_native_speaker_tag_is_private_take_metadata(self):
+        """Both failed and corrected analyses retain the flag outside model inputs."""
+        with TemporaryDirectory() as directory:
+            root = Path(directory)
+            for code, flag in enumerate((True, False, None)):
+                take = f"{code:032x}"
+                headers = (
+                    f"Origin: http://127.0.0.1:8765\r\nX-Practice-Take: {take}\r\n"
+                )
+                if flag is not None:
+                    headers += f"X-Practice-Native-Speaker: {str(flag).lower()}\r\n"
+                for target in ("H", ""):
+                    query = urlencode(dict(prompt=EXAMPLE, target=target))
+                    status, _, _ = self.request(
+                        "POST",
+                        "/api/analyze?" + query,
+                        SAMPLE.read_bytes(),
+                        headers,
+                        archive=root,
+                    )
+                    self.assertEqual(status, 422 if target else 200)
+                rows = [json.loads(p.read_text()) for p in (root / take).glob("*.json")]
+                self.assertEqual(len(rows), 2)
+                for row in rows:
+                    self.assertIs(row.get("native_speaker"), flag)
+                    self.assertNotIn("native_speaker", row["inputs"])
 
     def test_collection_saves_pcm_and_resumes_without_overwriting(self):
         """Another tab must not overwrite an accepted take, even at a new sample rate."""
@@ -547,6 +581,7 @@ class HttpTests(unittest.TestCase):
     def test_collection_keeps_last_round_separate_and_ungraded(self):
         """Every word repeats across splits regardless of prompt order or microphone rate."""
         with TemporaryDirectory() as directory:
+            (Path(directory) / "speaker.json").write_text('{"native_speaker": false}')
             session = Collection(directory)
             for index, prompt in enumerate(session.progress()["remaining"]):
                 rate = (16000, 48000)[index % 2]
@@ -564,6 +599,8 @@ class HttpTests(unittest.TestCase):
 
             dev = read("dev.jsonl")
             test = read("test.jsonl")
+            for row in dev + test + read("manifest.jsonl"):
+                self.assertIs(row.get("native_speaker"), False)
             self.assertEqual(len(dev), 22)
             self.assertEqual(len(test), 11)
             self.assertEqual({row["round"] for row in dev}, {1, 2})

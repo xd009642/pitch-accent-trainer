@@ -61,6 +61,16 @@ class Collection:
         self.folder.mkdir(parents=True, mode=0o700, exist_ok=True)
         self.lock = Lock()
         self.prompts = list(plan())
+        profile = self.folder / "speaker.json"
+        self.native_speaker = None
+        if profile.is_file():
+            self.native_speaker = json.loads(profile.read_text(encoding="utf-8"))[
+                "native_speaker"
+            ]
+            if not isinstance(self.native_speaker, bool):
+                raise ValueError(
+                    f"Expected true or false for native_speaker in {profile}."
+                )
         self.refresh()
 
     def refresh(self):
@@ -74,7 +84,10 @@ class Collection:
                 self.remaining.append(prompt)
                 continue
             saved = datetime.fromtimestamp(path.stat().st_mtime, timezone.utc)
-            rows.append(dict(prompt, audio=path.name, saved_at=saved.isoformat()))
+            row = dict(prompt, audio=path.name, saved_at=saved.isoformat())
+            if self.native_speaker is not None:
+                row["native_speaker"] = self.native_speaker
+            rows.append(row)
         with TemporaryDirectory(dir=self.folder) as staging:
             for name in ("manifest", "dev", "test"):
                 file = Path(staging) / f"{name}.jsonl"

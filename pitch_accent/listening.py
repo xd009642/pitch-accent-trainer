@@ -26,7 +26,11 @@ def archived_take(folder):
     latest = json.loads(revisions[-1].read_text(encoding="utf-8"))
     if "error" in latest:
         raise ValueError(f"Check the latest analysis for {folder}")
-    return folder.name, folder / "audio.wav", latest["analysis"]
+    return (
+        folder.name,
+        folder / "audio.wav",
+        dict(latest["analysis"], native_speaker=latest.get("native_speaker")),
+    )
 
 
 def prepare(folder, takes):

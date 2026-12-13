@@ -6,10 +6,11 @@ const ink = "var(--measured)";
 const targetInk = "var(--target)";
 const maxBytes = 8 * 1024 * 1024;
 let take = null;
-let takeId = null;
+let takeMetadata = null;
 let takeURL = null;
 let recorder = null;
 let acquiringMicrophone = false;
+let autoplay = null;
 let busy = false;
 let drills = [];
 let inferredPrompt = null;
@@ -455,18 +456,21 @@ function status(message, error = false) {
 }
 
 function updateControls() {
-  ui.record.disabled = busy || acquiringMicrophone ||
-    !navigator.mediaDevices?.getUserMedia || !window.AudioContext || !window.AudioWorkletNode;
+  const canRecord = navigator.mediaDevices?.getUserMedia && window.AudioContext && window.AudioWorkletNode;
   const recording = acquiringMicrophone || !!recorder;
+  const locked = busy || recording || !!autoplay;
+  ui.record.disabled = !canRecord || busy || acquiringMicrophone || (!!autoplay && !recorder);
+  ui.autoplay.disabled = !autoplay && (!canRecord || busy || recording);
+  ui.autoplay.textContent = autoplay ? "End autoplay" : "Start autoplay";
+  ui.autoplay.setAttribute("aria-pressed", String(!!autoplay));
+  ui["autoplay-prompt"].hidden = !autoplay;
   for (const control of [ui.prompt, ui.reading, ui.target, ui.particle, ui.recognize, ui.random, ui.correct, ui["use-transcript"],
+    ui.archive, ui.file, ui.sample, ui.guide, ui["read-seconds"],
     ...ui.drills.querySelectorAll("button"), ...ui["mora-clips"].querySelectorAll("button")]) {
-    control.disabled = busy || recording || control.dataset.unavailable === "true";
+    control.disabled = locked || control.dataset.unavailable === "true";
   }
-  ui.archive.disabled = busy || recording;
-  ui.file.disabled = busy || recording;
-  ui.sample.disabled = busy || recording;
-  ui.retry.disabled = busy || recording || !take;
-  ui.guide.disabled = busy || recording;
+  ui["native-speaker"].disabled = locked || !ui.archive.checked;
+  ui.retry.disabled = locked || !take;
 }
 
 async function analyzeTake() {
@@ -483,7 +487,10 @@ async function analyzeTake() {
       particle: String(ui.particle.checked),
     });
     const headers = { "Content-Type": "application/octet-stream" };
-    if (takeId && ui.archive.checked) headers["X-Practice-Take"] = takeId;
+    if (takeMetadata && ui.archive.checked) {
+      headers["X-Practice-Take"] = takeMetadata.id;
+      headers["X-Practice-Native-Speaker"] = String(takeMetadata.nativeSpeaker);
+    }
     const response = await fetch(`/api/analyze?${query}`, {
       method: "POST",
       headers,
@@ -494,6 +501,7 @@ async function analyzeTake() {
     if (!response.ok) throw new Error([data.error, saved].filter(Boolean).join(" "));
     render(data);
     status(saved);
+    return { saved };
   } catch (error) {
     status(error.message, true);
   } finally {
@@ -502,7 +510,7 @@ async function analyzeTake() {
   }
 }
 
-function useTake(blob, id = null) {
+function useTake(blob, metadata = null) {
   if (blob.size > maxBytes) {
     status("Choose a recording smaller than 8 MiB.", true);
     return;
@@ -511,7 +519,7 @@ function useTake(blob, id = null) {
   stopClip();
   decodedTake = null;
   take = blob;
-  takeId = id;
+  takeMetadata = metadata;
   takeURL = URL.createObjectURL(blob);
   ui.player.src = takeURL;
   ui.player.hidden = false;
@@ -536,11 +544,31 @@ ui.countdown.addEventListener("cancel", event => {
   recorder.stop();
 });
 
-ui.record.addEventListener("click", async () => {
-  if (recorder) {
-    recorder.stop();
-    return;
-  }
+function endAutoplay() {
+  if (!autoplay) return;
+  clearTimeout(autoplay.timer);
+  if (autoplay.previous) choose(autoplay.previous);
+  autoplay = null;
+  updateControls();
+}
+
+function leavePractice() {
+  if (!autoplay) return;
+  endAutoplay();
+  recorder?.cancel();
+  if (!busy) status("Autoplay ended.");
+}
+document.addEventListener("visibilitychange", () => {
+  if (document.hidden) leavePractice();
+});
+window.addEventListener("pagehide", leavePractice);
+
+ui.record.addEventListener("click", () => {
+  if (recorder) recorder.stop();
+  else startRecording();
+});
+
+async function startRecording(session = null) {
   acquiringMicrophone = true;
   stopClip();
   ui.player.pause();
@@ -569,11 +597,13 @@ ui.record.addEventListener("click", async () => {
     updateControls();
   }
   function cancel() {
+    endAutoplay();
     release();
     status("");
     ui.record.focus({ preventScroll: true });
   }
   function interrupted() {
+    endAutoplay();
     release();
     status("The microphone stopped. Please retry.", true);
   }
@@ -582,9 +612,12 @@ ui.record.addEventListener("click", async () => {
     context = new AudioContext();
     await context.resume();
     await context.audioWorklet.addModule("/pcm.js");
+    if (session && session !== autoplay) return release();
     stream = await navigator.mediaDevices.getUserMedia({
       audio: { channelCount: 1, autoGainControl: false, echoCancellation: false, noiseSuppression: false },
     });
+    // Permission can arrive after the user ended autoplay or switched tabs.
+    if (session && session !== autoplay) return release();
     const source = context.createMediaStreamSource(stream);
     worklet = new AudioWorkletNode(context, "capture", { channelCount: 1, channelCountMode: "explicit" });
     const recording = new PracticeRecording(context.sampleRate);
@@ -593,6 +626,7 @@ ui.record.addEventListener("click", async () => {
       if (recording.countdown) return cancel();
       if (stopping) return;
       stopping = true;
+      if (session) session.previous = null;
       worklet.port.postMessage("stop");
     }
     function showCue() {
@@ -612,11 +646,19 @@ ui.record.addEventListener("click", async () => {
         ui.record.focus({ preventScroll: true });
       }
     }
-    worklet.port.onmessage = ({data: block}) => {
+    worklet.port.onmessage = async ({data: block}) => {
       if (block === null) {
+        // A correction still belongs to the original speaker after a handover.
+        const metadata = ui.archive.checked ? {
+          id: crypto.randomUUID().replaceAll("-", ""),
+          nativeSpeaker: ui["native-speaker"].checked,
+        } : null;
         release();
-        const id = ui.archive.checked ? crypto.randomUUID().replaceAll("-", "") : null;
-        useTake(recording.wav(), id);
+        const analysis = await useTake(recording.wav(), metadata);
+        if (session && session === autoplay) {
+          if (analysis && !recording.full) session.advance(analysis.saved);
+          else endAutoplay();
+        }
         return;
       }
       const seconds = recording.countdown;
@@ -628,17 +670,18 @@ ui.record.addEventListener("click", async () => {
     stream.getAudioTracks()[0].onended = interrupted;
     source.connect(worklet).connect(context.destination);
     window.addEventListener("pagehide", cancel);
-    recorder = { stop };
+    recorder = { stop, cancel };
     ui.record.setAttribute("aria-pressed", "true");
     showCue();
   } catch (error) {
+    endAutoplay();
     release();
     status(`Microphone unavailable. ${error.message}`, true);
   } finally {
     acquiringMicrophone = false;
     updateControls();
   }
-});
+}
 
 ui.guide.addEventListener("click", async () => {
   stopClip();
@@ -673,7 +716,7 @@ for (const event of ["pause", "ended", "error"]) {
 }
 ui.player.addEventListener("play", () => {
   stopClip();
-  if (recorder || acquiringMicrophone) ui.player.pause();
+  if (recorder || acquiringMicrophone || autoplay) ui.player.pause();
   else guideAudio.pause();
 });
 
@@ -710,11 +753,14 @@ async function initialize() {
   if (!response.ok) throw new Error("Could not load the practice prompts.");
   const config = await response.json();
   ui["archive-options"].hidden = !config.archive;
+  ui["native-speaker"].checked = false;
+  ui.archive.checked = false;
   if (config.archive) {
-    ui.archive.checked = true;
     try { ui.archive.checked = localStorage.getItem("practice.archive") !== "off"; }
     catch { ui.archive.checked = false; }
     ui.archive.addEventListener("change", () => {
+      if (!ui.archive.checked) ui["native-speaker"].checked = false;
+      updateControls();
       try { localStorage.setItem("practice.archive", ui.archive.checked ? "on" : "off"); }
       catch { status("Saving preference applies to this tab only."); }
     });
@@ -750,7 +796,8 @@ async function initialize() {
   const pool = config.sentence_pool;
   let remaining = [];
   ui.random.hidden = !pool.length;
-  ui.random.addEventListener("click", () => {
+  ui["autoplay-options"].hidden = !pool.length;
+  function randomSentence() {
     if (!remaining.length) remaining = [...pool];
     let index = Math.floor(Math.random() * remaining.length);
     if (remaining.length > 1 && remaining[index].word === ui.prompt.value) {
@@ -760,6 +807,34 @@ async function initialize() {
     // Keep the reviewed reading even if the predictor chose another homograph.
     const { word, reading, target } = sentence;
     choose({ word, reading, target: config.sentences ? "" : target, particle: false });
+  }
+  ui.random.addEventListener("click", randomSentence);
+  ui.autoplay.addEventListener("click", () => {
+    if (autoplay) {
+      recorder?.stop();
+      endAutoplay();
+      if (!recorder && !busy) status("Autoplay ended.");
+      return;
+    }
+    stopClip();
+    ui.player.pause();
+    const seconds = Number(ui["read-seconds"].value);
+    autoplay = {
+      advance(saved = "") {
+        // Until Stop commits this prompt, Analyze again belongs to the last take.
+        this.previous = take ? {
+          word: ui.prompt.value, reading: ui.reading.value,
+          target: ui.target.value, particle: ui.particle.checked,
+        } : null;
+        randomSentence();
+        ui["autoplay-prompt"].textContent = ui.prompt.value;
+        const cue = `Read silently. Countdown starts in ${seconds} s.`;
+        status(saved ? `${saved} · ${cue}` : cue);
+        this.timer = setTimeout(() => startRecording(this), seconds * 1000);
+      },
+    };
+    autoplay.advance();
+    updateControls();
   });
   ui.sample.hidden = !config.sample;
   ui.sample.addEventListener("click", async () => {

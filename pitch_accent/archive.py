@@ -31,9 +31,9 @@ def save_audio(root, take, audio):
     return folder
 
 
-def save_analysis(folder, inputs, result):
+def save_analysis(folder, inputs, result, *, native_speaker=None):
     now = datetime.now(timezone.utc)
-    row = dict(saved_at=now.isoformat(), inputs=inputs)
+    row = dict(saved_at=now.isoformat(), inputs=inputs, native_speaker=native_speaker)
     if "error" in result:
         row["error"] = result["error"]
     else:

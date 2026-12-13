@@ -21,6 +21,7 @@ def predictions(result):
     matched = [x["match"] for x in result["feedback"] if x["match"] is not None]
     return dict(
         prompt=result["prompt"],
+        native_speaker=result.get("native_speaker"),
         method=result["method"],
         warning=result["alignment_warning"],
         mora=len(result["mora"]),
@@ -38,6 +39,7 @@ class Take:
     audio: Path
     inputs: dict
     revision: Path | None = None
+    native_speaker: bool | None = None
 
     def prediction(self, models):
         if models is not None:
@@ -61,12 +63,14 @@ def discover(root):
     practice = root / "practice-v1" if (root / "practice-v1").is_dir() else root
     for wav in sorted(practice.glob("*/audio.wav")):
         revision = max(wav.parent.glob("*.json"), default=None)
-        inputs = (
-            json.loads(revision.read_text(encoding="utf-8"))["inputs"]
-            if revision
-            else {}
+        saved = json.loads(revision.read_text(encoding="utf-8")) if revision else {}
+        yield Take(
+            wav.parent.name,
+            wav,
+            saved.get("inputs", {}),
+            revision,
+            saved.get("native_speaker"),
         )
-        yield Take(wav.parent.name, wav, inputs, revision)
 
     drills = root / "learner-v1" if (root / "learner-v1").is_dir() else root
     manifest = drills / "manifest.jsonl"
@@ -74,7 +78,12 @@ def discover(root):
         with manifest.open(encoding="utf-8") as stream:
             for row in map(json.loads, stream):
                 inputs = {k: row[k] for k in ("prompt", "reading", "particle")}
-                yield Take(row["id"], drills / row["audio"], inputs)
+                yield Take(
+                    row["id"],
+                    drills / row["audio"],
+                    inputs,
+                    native_speaker=row.get("native_speaker"),
+                )
 
 
 def select(takes, count, rng, uniform=False):
@@ -147,7 +156,9 @@ def sample(args):
                 # The recognizer cannot supply its own ground truth on free speech.
                 if prompt or reading:
                     reading = result["reading"]
-            item.update(prompt=prompt, reading=reading)
+            item.update(
+                prompt=prompt, reading=reading, native_speaker=take.native_speaker
+            )
             yield take.name, take.audio, item
 
     return entries(), dict(
