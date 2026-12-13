@@ -5,7 +5,15 @@ from pathlib import Path
 
 import numpy as np
 
-from .acoustics import RATE, align, decode, final_voicing_end, mora_pitches, pitch_track
+from .acoustics import (
+    RATE,
+    align,
+    decode,
+    final_voicing_end,
+    mora_pitches,
+    pitch_track,
+    short_vowel_pitches,
+)
 from .ctc import VOWEL_STRETCH, recognize
 from .local_model import recognize_mora
 from .prosody import estimate_accent
@@ -148,6 +156,10 @@ def targets(text, mora, target, dictionary_reading, options):
     return pattern, "Open JTalk estimate", options, phrases
 
 
+def _lengthens(kana, following):
+    return following == "ー" or following in VOWEL_STRETCH.get(kana[-1], "")
+
+
 def aligned_pitches(times, f0, spans, mora, reduced, boundaries=()):
     """Refine early CTC endpoints only where an actual voiced run supports it."""
     pitches = mora_pitches(times, f0, spans, mora)
@@ -163,7 +175,7 @@ def aligned_pitches(times, f0, spans, mora, reduced, boundaries=()):
             and i + 1 not in boundaries
             and i + 1 not in reduced
             and spans[i + 1, 0] == end
-            and (mora[i + 1] == "ー" or mora[i + 1] in VOWEL_STRETCH.get(kana[-1], ""))
+            and _lengthens(kana, mora[i + 1])
         ):
             # A long initial consonant can leave almost the entire sustained
             # vowel in beat two. Split that run, never reuse the same frames.
@@ -324,6 +336,14 @@ def analyze_audio(
     # Each backend returns half-open intervals. CTC permits gaps across pauses.
     if mora_model and not alignment_warning:
         pitches = aligned_pitches(times, f0, spans, mora, reduced, boundaries)
+        if (
+            pitches == [None, None]
+            and not reduced
+            and 1 not in boundaries
+            and spans[0, 1] == spans[1, 0]
+            and _lengthens(*mora)
+        ):
+            pitches = short_vowel_pitches(audio, times, f0, spans)
     else:
         pitches = mora_pitches(times, f0, spans, mora)
     if not np.any(f0 > 0) or (

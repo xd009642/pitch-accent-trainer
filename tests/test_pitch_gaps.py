@@ -4,6 +4,7 @@ import unittest
 
 import numpy as np
 
+from pitch_accent.acoustics import RATE, pitch_track, short_vowel_pitches
 from pitch_accent.analysis import aligned_pitches
 
 
@@ -42,3 +43,52 @@ class GapTests(unittest.TestCase):
             )
             self.assertIsNone(result[0])
             self.assertEqual(spans[0, 1], 0.20)
+
+
+class ShortVowelTests(unittest.TestCase):
+    def test_a_brief_glide_across_the_cut_preserves_direction(self):
+        """The early and late measurements must follow the signal, including a rise."""
+        for duration, start, end in (
+            (0.06, 125, 93),
+            (0.08, 90, 115),
+            (0.08, 105, 105),
+            (0.08, 215, 180),
+        ):
+            with self.subTest(start=start, end=end):
+                t = np.arange(round(RATE * duration)) / RATE
+                phase = 2 * np.pi * (start * t + (end - start) * t**2 / (2 * duration))
+                vowel = np.sqrt(np.sin(np.pi * t / duration)) * (
+                    0.2 * np.sin(phase) + 0.35 * np.sin(4 * phase)
+                )
+                audio = np.pad(vowel, round((0.2 - duration / 2) * RATE))
+                time, track = pitch_track(audio)
+                spans = np.array([[0.05, 0.20], [0.20, 0.35]])
+                first, last = short_vowel_pitches(audio, time, track, spans)
+                self.assertIsNotNone(first)
+                self.assertIsNotNone(last)
+                self.assertAlmostEqual(spans[0, 1], spans[1, 0])
+                if start == end:
+                    self.assertAlmostEqual(first, start, delta=2)
+                    self.assertAlmostEqual(last, end, delta=2)
+                else:
+                    self.assertGreater((first - last) * np.sign(start - end), 4)
+
+    def test_discontinuous_or_insufficient_evidence_is_not_a_pitch_move(self):
+        """A missing middle, register jump or isolated estimates cannot support both halves."""
+        audio = np.zeros(RATE)
+        time, silent = pitch_track(audio)
+        for values in (
+            [110, 110, 0, 0, 98, 98],
+            [110] * 3 + [220] * 3,
+            [0, 0, 110, 105, 100, 0],
+        ):
+            with self.subTest(values=values):
+                spans = np.array([[0.05, 0.20], [0.20, 0.35]])
+                track = silent.copy()
+                track[17:23] = values
+                original = track.copy()
+                self.assertEqual(
+                    short_vowel_pitches(audio, time, track, spans), [None, None]
+                )
+                np.testing.assert_array_equal(original, track)
+                self.assertEqual(spans[0, 1], 0.20)

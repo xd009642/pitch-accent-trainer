@@ -12,6 +12,7 @@ from zipfile import ZipFile
 from pitch_accent.phrase_data import jvs_phrases
 from pitch_accent.prepare_jvs import mora_labels, prepare
 from pitch_accent.reference import split_mora, tokenize_mora
+from pitch_accent.short_words import word_spans
 
 
 LABELS = """0.00000 0.10000 x^x-sil+ky=x
@@ -46,6 +47,19 @@ class JvsTests(unittest.TestCase):
                 [(0.10, 0.23), (0.23, 0.34), (0.55, 0.65), (0.65, 0.79)],
             )
             self.assertEqual([p["mora_offset"] for p in phrases], [0, 2])
+
+    def test_word_crops_require_continuous_matching_mora(self):
+        """Count きょ once and preserve lexical boundaries, even beside a pause."""
+        _, mora, _ = mora_labels(LABELS.splitlines())
+        self.assertEqual(
+            list(word_spans(mora, "きょー おし")),
+            [(0, "きょー", 0.10, 0.34), (2, "おし", 0.55, 0.79)],
+        )
+        self.assertEqual(list(word_spans(mora, "きよー おし")), [])
+        self.assertEqual(list(word_spans(mora, "きょーおし")), [])
+        self.assertEqual(
+            list(word_spans(mora, "きょー お し")), [(0, "きょー", 0.10, 0.34)]
+        )
 
     def test_archive_excludes_leaks_and_incomplete_audio(self):
         """Shared prompts may span speakers, but nonparallel readings and held-out JSUT IDs may not enter training."""

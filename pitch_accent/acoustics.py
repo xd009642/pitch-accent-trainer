@@ -209,6 +209,10 @@ def lag_differences(frames, comparison):
 
 def pitch_track(audio, floor=65, ceiling=450):
     """YIN difference function with a level gate and no F0 fill across silence."""
+    return _yin(audio, floor, ceiling, 0.25)
+
+
+def _yin(audio, floor, ceiling, threshold):
     longest = int(RATE / floor)
     shortest = int(RATE / ceiling)
     comparison = 384
@@ -238,7 +242,7 @@ def pitch_track(audio, floor=65, ceiling=450):
             )
             + 1
         )
-        candidates = minima[(minima + 1 >= shortest) & (normalized[minima] < 0.25)]
+        candidates = minima[(minima + 1 >= shortest) & (normalized[minima] < threshold)]
         if candidates.size:
             index = candidates[0]
             # A dominant second harmonic can produce an early eligible dip.
@@ -263,6 +267,36 @@ def pitch_track(audio, floor=65, ceiling=450):
     adjacent = (small > 0) & (large < 1.35 * small)
     values[~(np.r_[False, adjacent] | np.r_[adjacent, False])] = 0
     return time, values
+
+
+def short_vowel_pitches(audio, times, f0, spans):
+    """Measure two parts of one vowel when its only voicing straddles the CTC cut."""
+    cut = np.searchsorted(times, spans[0, 1] - 1e-9)
+    # A short glide can lose its edges to YIN's periodicity threshold. Allow
+    # at most two less periodic frames around four consecutive strong ones.
+    # Never bridge an internal gap or use the same estimate for both beats.
+    relaxed = None
+    for mid in (cut, cut + 1, cut - 1):
+        if mid < 3 or mid + 3 > len(f0):
+            continue
+        if times[mid - 3] < spans[0, 0] or times[mid + 2] >= spans[1, 1]:
+            continue
+        window = slice(mid - 3, mid + 3)
+        strong = f0[window]
+        voiced = np.flatnonzero(strong)
+        if len(voiced) < 4 or np.any(np.diff(voiced) != 1):
+            continue
+        values = strong.copy()
+        if len(voiced) < 6:
+            if relaxed is None:
+                _, relaxed = _yin(audio, 65, 450, 0.35)
+            values[strong == 0] = relaxed[window][strong == 0]
+        if np.any(values <= 0) or np.any(np.abs(np.diff(np.log2(values))) > 1.5 / 12):
+            continue
+        f0[window] = values
+        spans[0, 1] = spans[1, 0] = times[mid]
+        return [float(np.median(values[:3])), float(np.median(values[3:]))]
+    return [None, None]
 
 
 def mora_pitches(time, f0, spans, mora):
