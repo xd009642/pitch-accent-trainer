@@ -12,6 +12,7 @@ import wave
 import numpy as np
 
 from .acoustics import RATE, decode, mora_pitches, pitch_track
+from .frontend import offline_page
 from .local_model import recognize_mora
 from .ctc import spellings_match
 from .prosody import estimate_accent
@@ -186,12 +187,7 @@ def write_batch(index_path, output, model, offset, limit):
                 break
     if not items:
         raise ValueError("No reviewable clips at this offset.")
-    page = (
-        Path(__file__)
-        .with_name("static")
-        .joinpath("review.html")
-        .read_text(encoding="utf-8")
-    )
+    page = offline_page("review.html")
     payload = json.dumps(items, ensure_ascii=False).replace("<", r"\u003c")
     (output / "review.html").write_text(
         page.replace("REVIEW_DATA", payload), encoding="utf-8"

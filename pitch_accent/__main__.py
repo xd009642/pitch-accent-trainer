@@ -15,13 +15,13 @@ from .archive import PRACTICE, save_audio, save_analysis
 from .analysis import DRILLS, analyze, analyze_audio
 from .capture import capture_wav
 from .collection import Collection
+from .frontend import STATIC
 from .guide import pitch_guide, pitch_plan
 from .reazon import GRAPHS, REAZON_DIR, load_transducer
 from .reference import EXAMPLE
 from .zipa_mora import practice_model
 from .words import has_frontend
 
-STATIC = Path(__file__).with_name("static")
 PRACTICE_SENTENCES = Path("models/asr/jlab/practice.json")
 MAX_BYTES = 8 * 1024 * 1024
 # EasyPrivacy matches /api/collect on fetch requests. Keep it for existing
@@ -100,6 +100,10 @@ class PracticeHandler(BaseHTTPRequestHandler):
         paths = {
             "/": ("index.html", "text/html; charset=utf-8"),
             "/style.css": ("style.css", "text/css; charset=utf-8"),
+            "/redline.css": ("redline.css", "text/css; charset=utf-8"),
+            "/type.css": ("type.css", "text/css; charset=utf-8"),
+            "/inter-display.woff2": ("inter-display.woff2", "font/woff2"),
+            "/theme.js": ("theme.js", "text/javascript; charset=utf-8"),
             "/app.js": ("app.js", "text/javascript; charset=utf-8"),
         }
         request = urlsplit(self.path)

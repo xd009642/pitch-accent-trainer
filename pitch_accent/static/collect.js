@@ -15,7 +15,7 @@ function controls(mode, message, warning = false) {
   const recording = mode === "recording";
   ui.record.hidden = !["ready", "recording", "review"].includes(mode);
   ui.record.textContent = recording ? "Stop" : review ? "Retake" : "Record";
-  ui.record.className = review ? "button secondary" : "primary";
+  ui.record.classList.toggle("primary", !review);
   ui.record.setAttribute("aria-pressed", String(recording));
   ui.listen.hidden = !review || take.length === 0;
   ui.save.hidden = !review || take.length < context.sampleRate / 4 || !take.some(x => Math.round(x * 32768));

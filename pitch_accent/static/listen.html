@@ -5,43 +5,39 @@
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; media-src data:; style-src 'unsafe-inline'; script-src 'unsafe-inline'">
 <title>日本語の発音評価</title>
 <style>
-* { box-sizing:border-box; }
-body { margin:0; background:#f7f4f0; color:#211c28; font:16px/1.7 system-ui,sans-serif; }
-main { max-width:620px; margin:5vh auto; padding:18px; }
-section { background:#fffcfa; border:1px solid #e2dce1; border-radius:18px; padding:clamp(15px,4vw,30px); }
-h1 { font-size:1.55rem; margin:12px 0; }
-h2 { font-size:1.05rem; }
-p { color:#655d6b; font-size:.92rem; }
-#count { color:#237769; font-weight:650; }
-audio,progress,input[type=text] { width:100%; accent-color:#237769; }
-audio { margin:14px 0; }
-input,button,a { color:inherit; font:inherit; accent-color:#674f90; }
-input[type=text],button,a { padding:9px 12px; background:white; border:1px solid #d5cdd7; border-radius:10px; }
-label { display:block; padding:6px 0; }
-label:has(:checked) { color:#674f90; background:#f0e9f8; border-radius:7px; }
-input[type=radio] { margin:0 12px; }
-button:disabled { opacity:.45; }
-button,a { cursor:pointer; }
-#next,a { background:#4c386e; color:white; text-decoration:none; }
-nav { display:flex; justify-content:space-between; margin-top:20px; }
+/* REDLINE */
+main { max-width: 680px; padding-top: 36px; }
+h1 { font-size: clamp(28px, 5vw, 40px); }
+h2 { font-size: 19px; line-height: 1.5; margin: 12px 0; }
+p { margin: 12px 0 24px; color: var(--muted); }
+#count { color: var(--action); }
+audio, progress { width: 100%; accent-color: var(--action); }
+audio { margin: 12px 0; }
+label { display: block; padding: 9px 0; font: inherit; }
+#choices label { display: flex; align-items: center; min-height: 46px; cursor: pointer; }
+#choices label:has(:disabled) { cursor: default; color: var(--muted); }
+#choices label:has(:checked) { background: var(--action); color: var(--on-action); }
+#choices label:focus-within { outline: 3px solid var(--ink); }
+input[type=radio] { flex: none; margin: 0 12px; width: 18px; height: 18px; }
+nav { margin-top: 24px; }
 </style>
 <main>
 <h1>日本語の発音評価</h1>
 <p>日本語を母語とする方へ。音声ごとに、発音やアクセント、リズムを含めた全体の自然さを評価してください。録音の音質は評価に含めないでください。何度でも再生できます。</p>
-<section id="panel">
-<div id="count"></div>
+<section class="stage" id="panel">
+<div class="data" id="count"></div>
 <progress id="progress"></progress>
 <audio controls id="audio"></audio>
 <h2>日本語の発音はどのくらい自然ですか？</h2>
 <div id="choices"></div>
 <label for="note">気になった音や言葉（任意）</label>
 <input type="text" id="note" maxlength="300" autocomplete="off">
-<nav><button id="back">戻る</button><button id="next">次へ</button></nav>
+<nav class="row"><button id="back">戻る</button><button class="primary" id="next">次へ</button></nav>
 </section>
-<section hidden id="finish">
+<section hidden class="stage" id="finish">
 <h2>ご協力ありがとうございました。</h2>
 <p>下のボタンで回答を保存し、保存したファイルを依頼者にお送りください。</p>
-<a id="download">回答を保存</a>
+<a class="button primary" id="download">回答を保存</a>
 </section>
 <p>回答は自動送信されません。最後に回答ファイルを保存してください。画面を閉じると途中の回答は消えます。</p>
 </main>

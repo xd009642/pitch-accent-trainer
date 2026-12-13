@@ -8,6 +8,7 @@ from secrets import SystemRandom, token_hex
 from statistics import mean, correlation
 
 from .acoustics import RATE, decode, pcm_wav
+from .frontend import offline_page
 
 
 def predictions(result):
@@ -56,8 +57,7 @@ def prepare(folder, takes):
     if not sounds:
         raise ValueError("Select at least one take.")
     SystemRandom().shuffle(sounds)
-    template = Path(__file__).with_name("static").joinpath("listen.html")
-    page = template.read_text(encoding="utf-8").replace(
+    page = offline_page("listen.html").replace(
         "__STUDY__", json.dumps(dict(study=study, sounds=sounds))
     )
     folder.mkdir(mode=0o700, parents=True, exist_ok=False)

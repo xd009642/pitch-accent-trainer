@@ -4,24 +4,27 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1">
   <title>Voice collection · Japanese practice</title>
-  <link rel="stylesheet" href="/style.css">
+  <link rel="stylesheet" href="/type.css">
+  <link rel="stylesheet" href="/redline.css">
   <link rel="stylesheet" href="/collect.css">
+  <script defer src="/theme.js"></script>
   <script defer src="/collect.js"></script>
 </head>
 <body>
+  <header class="masthead">
+    <span class="brand kicker"><span lang="ja" aria-hidden="true">音</span> Japanese practice</span>
+    <span class="local kicker">Local recording</span>
+    <button id="mode" type="button">Dark mode</button>
+  </header>
   <main>
-    <header class="masthead">
-      <div class="brand"><span lang="ja" aria-hidden="true">音</span> Japanese practice</div>
-      <span class="local">Local recording</span>
-    </header>
-    <div class="result-heading">
+    <div class="intro row">
       <h1>Voice collection</h1>
-      <span id="count"></span>
+      <span class="data" id="count"></span>
     </div>
     <div id="progress" aria-hidden="true"></div>
-    <section class="panel" aria-label="Recording">
+    <section class="stage" aria-label="Recording">
       <div id="prompt" hidden>
-        <div class="result-heading muted"><span id="round"></span><span id="position"></span></div>
+        <div class="row kicker"><span id="round"></span><span id="position"></span></div>
         <div id="phrase" aria-live="polite" aria-atomic="true">
           <div lang="ja" id="reading"></div>
           <h2 lang="ja" id="word"></h2>
@@ -37,12 +40,12 @@
       <p id="message" role="status">Loading your prompts…</p>
       <div class="buttons">
         <button id="record" class="primary" hidden>Record</button>
-        <button id="listen" class="button secondary" hidden>Listen</button>
+        <button id="listen" class="button" hidden>Listen</button>
         <button id="save" class="primary" hidden>Save &amp; next</button>
         <button id="next" class="primary" hidden>Continue</button>
         <button id="retry" class="primary" hidden>Retry loading prompts</button>
       </div>
-      <div id="keys" class="muted" hidden></div>
+      <div id="keys" class="data" hidden></div>
     </section>
     <aside>
       <h2>Recording tips</h2>

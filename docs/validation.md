@@ -12,6 +12,21 @@ The pitch-by-mora panel uses equal mora spacing. The bottom panel uses recording
 
 Before the duration guard, attaching the full sample to 雨が produced a pitch score and a coaching cue. The same request now returns an alignment warning, withholds coaching, and keeps the F0 timeline. The supplied sentence with its own prompt and a fast synthesized take of あめが remain eligible. Raw template distances overlapped for some matching and mismatching readings in this small experiment, so the guard uses only a large duration discrepancy. This comparison does not establish recognition accuracy.
 
+## Frontend checks
+
+The local server uses an explicit asset list in `pitch_accent/__main__.py`. Include new file types in the package data in `pyproject.toml`. The practice and collection pages bind controls by ID. Keep an ID on the element that owns its value or action as the layout changes. The two offline pages embed `pitch_accent/static/redline.css`, so keep that stylesheet free of network dependencies.
+
+The standard suite checks both served pages for broken ID references, duplicate IDs, missing assets and incorrect media types. With Node 20 or later and jsdom installed, it also runs the practice scripts against responses from the HTTP handler. This covers drill selection, theme switching and the target curve after a silent upload. To run these checks from the project root without installing Node dependencies into the application, use a temporary directory.
+
+```sh
+deps=$(mktemp -d .frontend-check.XXXXXX)
+npm install --prefix "$deps" --no-save --ignore-scripts jsdom@24.1.3
+NODE_PATH="$PWD/$deps/node_modules" python3 -m unittest discover -s tests -p test_pipeline.py -v
+rm -r -- "$deps"
+```
+
+For a browser check, try both themes above and below 740 px. Tab through the upload and recording controls and check that long phrases scroll within their charts. The DOM tests do not measure layout or exercise microphone permissions.
+
 ## Reference visibility check
 
 1. Select 雨が and wait for **Target pitch** to show HLL. Upload `japanese.wav` with this short prompt. The reference should stay visible above the alignment warning.

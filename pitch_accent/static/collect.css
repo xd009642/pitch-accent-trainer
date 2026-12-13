@@ -1,47 +1,36 @@
-main { max-width: 760px; padding-bottom: 30px; -webkit-font-smoothing: antialiased; }
-.masthead { padding: 18px 0; }
-h1 { font-size: clamp(1.7rem, 5vw, 2.5rem); letter-spacing: -.035em; }
-main > .result-heading { margin: 30px 0 15px; }
-#count, #position, #time { font-variant-numeric: tabular-nums; }
-#count { font-size: .9rem; color: var(--mint); font-weight: 650; }
-#progress { display: flex; gap: 7px; margin-bottom: 22px; }
-#progress span { flex: 1; background: var(--line); border-radius: 6px; overflow: hidden; }
-#progress i { display: block; width: 0; height: 6px; background: var(--mint); }
-.panel { text-align: center; padding: 22px 28px 28px; box-shadow: 0 2px 4px #29143c04, 0 14px 36px #29143c09; }
-#round { color: var(--violet); font-weight: 650; }
-#phrase { margin: 26px auto 28px; }
-#reading { font-size: 1.15rem; color: var(--violet); letter-spacing: .06em; }
-#word { font-size: clamp(3rem, 9vw, 4.5rem); line-height: 1.35; margin: 5px 0 10px; }
+.masthead, main { max-width: 920px; }
+#count, #round, #reading, #message.warning { color: var(--action); }
+#progress { display: flex; gap: var(--unit); margin-bottom: 24px; }
+#progress span { flex: 1; background: var(--grid); overflow: hidden; }
+#progress i { display: block; width: 0; height: 10px; background: var(--action); }
+.stage { text-align: center; }
+#phrase { margin: 36px auto; }
+#reading { font-size: 1.15rem; letter-spacing: .06em; }
+#word { font-size: clamp(3rem, 9vw, 4.5rem); line-height: 1.35; margin: 6px 0 12px; }
 #phrase.sentence #word { font-size: clamp(1.65rem, 5vw, 2.45rem); }
-#meaning, #time, aside { color: var(--muted); }
-#monitor { display: flex; align-items: center; gap: 15px; padding: 0 16px; height: 58px; background: #f5f1f8; border-radius: 12px; }
-#time { font-size: .88rem; min-width: 3.4em; text-align: right; }
+#meaning, #keys, aside { color: var(--muted); }
+#monitor { display: flex; align-items: center; gap: 12px; padding: 0 12px; height: 60px; background: var(--canvas); }
+#time { font: 600 14px var(--mono); min-width: 4em; text-align: right; }
 #wave { flex: 1; display: flex; align-items: center; height: 80%; gap: 3px; }
-#wave i { flex: 1; height: 3px; background: #bcaad4; border-radius: 5px; }
-#monitor.active i, #monitor.captured i { background: var(--violet); }
-.record-dot { background: #bcaad4; }
-.active .record-dot { background: #bc324b; box-shadow: 0 0 0 4px #f6dbe0; }
-.captured .record-dot { background: var(--mint); }
-#message { margin: 19px auto; font-size: .96rem; line-height: 1.5; text-wrap: balance; }
-#message.warning { color: #962838; }
-#milestone { font: 2rem Georgia, serif; margin: 22px 0; }
-.buttons { justify-content: center; gap: 8px; }
-.buttons button { justify-content: center; min-height: 46px; padding: 10px 20px; font-size: .95rem; }
-#record.primary { min-width: 155px; }
-#record[aria-pressed=true] { background: #a52941; border-color: #a52941; }
-#keys { margin-top: 16px; font-size: .8rem; }
-aside { padding: 24px 6px 0; font-size: .9rem; line-height: 1.5; }
-aside h2 { font-size: .95rem; color: #352c40; }
-aside p { margin: 5px 0; }
+#wave i { flex: 1; height: 3px; background: var(--accent); }
+.active #wave i, .active .record-dot { background: var(--action); }
+.captured #wave i, .captured .record-dot { background: var(--ink); }
+.record-dot { background: var(--accent); }
+.captured .record-dot { border-radius: 0; }
+#message { margin: 18px auto; text-wrap: balance; }
+#milestone { margin: 24px 0; }
+.buttons { justify-content: center; }
+.buttons button { min-width: 132px; }
+#keys { margin-top: 18px; }
+aside { padding-top: 24px; }
+aside h2 { font-size: 24px; color: var(--ink); }
+aside p { margin-top: 6px; }
 @media (max-width: 520px) {
-  .panel { padding: 17px 14px 22px; }
-  .buttons button { padding: 9px 12px; font-size: .88rem; }
-  .masthead, #count { font-size: .8rem; }
   #wave { gap: 1px; }
   #reading { font-size: 1rem; }
+  .buttons button { flex: auto; min-width: 90px; }
 }
 @media (pointer: coarse) { #keys { display: none; } }
 @media (prefers-reduced-motion: no-preference) {
-  #progress i { transition: width 180ms ease-out; }
-  button { transition: scale 120ms ease-out, background-color 140ms ease-out; }
+  #progress i { transition: width .18s ease-out; }
 }

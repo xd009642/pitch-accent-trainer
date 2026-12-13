@@ -1,8 +1,13 @@
+from base64 import b64encode
+from html.parser import HTMLParser
 import http.client
 import importlib.util
 from io import BytesIO
 import json
+import mimetypes
 from pathlib import Path
+import re
+import shutil
 import subprocess
 from tempfile import TemporaryDirectory
 from types import SimpleNamespace
@@ -13,7 +18,13 @@ import wave
 import numpy as np
 
 from pitch_accent.__main__ import PracticeHandler, bundled_models
-from pitch_accent.acoustics import RATE, final_voicing_end, mora_pitches, pitch_track
+from pitch_accent.acoustics import (
+    RATE,
+    final_voicing_end,
+    mora_pitches,
+    pcm_wav,
+    pitch_track,
+)
 from pitch_accent.analysis import analyze, compare
 from pitch_accent.analysis import aligned_pitches
 from pitch_accent.collection import Collection
@@ -254,6 +265,28 @@ class CTCTests(unittest.TestCase):
         self.assertIsNone(warning)
 
 
+class Page(HTMLParser):
+    """Collect the page's bindings without constraining layout or the order of fields."""
+
+    def __init__(self, html):
+        super().__init__()
+        self.ids = []
+        self.references = set()
+        self.assets = {}
+        self.feed(html.decode())
+
+    def handle_starttag(self, tag, attrs):
+        attributes = dict(attrs)
+        if "id" in attributes:
+            self.ids.append(attributes["id"])
+        for name in ("for", "aria-labelledby", "aria-describedby"):
+            self.references.update(attributes.get(name, "").split())
+        if tag == "script" and "src" in attributes:
+            self.assets[attributes["src"]] = "text/javascript"
+        if attributes.get("rel") == "stylesheet":
+            self.assets[attributes["href"]] = "text/css"
+
+
 class HttpTests(unittest.TestCase):
     def request(
         self,
@@ -298,7 +331,7 @@ class HttpTests(unittest.TestCase):
             streams,
             ("127.0.0.1", 0),
             SimpleNamespace(),
-            sample=SAMPLE.read_bytes(),
+            sample=SAMPLE.read_bytes() if SAMPLE.is_file() else None,
             collection=collection,
             mora_model=mora_model,
             reazon_dir=reazon_dir,
@@ -309,6 +342,86 @@ class HttpTests(unittest.TestCase):
         )
         response.begin()
         return response.status, response.headers, response.read()
+
+    def test_browser_bindings_and_local_assets(self):
+        """Both server modes must serve every linked resource and bind each control once."""
+        with TemporaryDirectory() as folder:
+            for collection in (None, Collection(folder)):
+                with self.subTest(collection=bool(collection)):
+                    self.check_page(collection)
+
+    def check_page(self, collection):
+        def get(path, content_type):
+            status, headers, body = self.request("GET", path, collection=collection)
+            self.assertEqual(status, 200, path)
+            self.assertEqual(headers.get_content_type(), content_type, path)
+            self.assertTrue(body, path)
+            return body
+
+        page = Page(get("/", "text/html"))
+        self.assertCountEqual(page.ids, set(page.ids))
+        for path, kind in page.assets.items():
+            source = get(path, kind).decode()
+            if kind == "text/javascript":
+                # The pages bind by ID through ui.name, ui["name"] or getElementById.
+                page.references.update(re.findall(r"\bui\.(\w+)", source))
+                page.references.update(
+                    re.findall(
+                        r"""(?:\bui\[|getElementById\()["']([\w-]+)["']""", source
+                    )
+                )
+                for worklet in re.findall(r"""addModule\(["']([^"']+)""", source):
+                    get(worklet, "text/javascript")
+            else:
+                for asset in re.findall(r"""url\(["']?([^"')]+)""", source):
+                    get(asset, mimetypes.guess_type(asset)[0])
+        self.assertEqual(page.references.difference(page.ids), set())
+
+    def test_practice_interactions(self):
+        """A failed take must leave the selected target visible and ready to retry."""
+        if (
+            not shutil.which("node")
+            or subprocess.run(
+                ["node", "-e", "require.resolve('jsdom')"], stderr=subprocess.DEVNULL
+            ).returncode
+        ):
+            self.skipTest("requires Node and jsdom (see docs/validation.md)")
+
+        def response(method, path, data=b""):
+            status, _, body = self.request(method, path, data)
+            return dict(status=status, body=json.loads(body))
+
+        config = response("GET", "/api/practice")
+        previews = {}
+        for drill in config["body"]["drills"]:
+            query = urlencode(
+                dict(
+                    prompt=drill["word"],
+                    reading=drill["reading"],
+                    target=drill["target"],
+                )
+            )
+            previews[drill["word"]] = response("GET", "/api/preview?" + query)
+        silence = pcm_wav(np.zeros(RATE), RATE)
+        last = config["body"]["drills"][-1]
+        failure = response(
+            "POST", "/api/analyze?" + urlencode({"prompt": last["word"]}), silence
+        )
+        self.assertEqual(failure["status"], 422)
+        subprocess.run(
+            ["node", Path(__file__).with_name("frontend.cjs")],
+            input=json.dumps(
+                dict(
+                    config=config,
+                    previews=previews,
+                    silence=b64encode(silence).decode(),
+                    failure=failure,
+                )
+            ),
+            text=True,
+            check=True,
+            timeout=15,
+        )
 
     def test_archive_is_microphone_only_and_retains_corrections(self):
         """One microphone take can have several readings. An ordinary upload stays private."""

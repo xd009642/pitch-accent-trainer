@@ -2,8 +2,8 @@ const ui = Object.fromEntries(
   [...document.querySelectorAll("[id]")].map(element => [element.id, element]),
 );
 const svgNS = "http://www.w3.org/2000/svg";
-const ink = "#674f90";
-const targetInk = "#237769";
+const ink = "var(--measured)";
+const targetInk = "var(--target)";
 const maxBytes = 8 * 1024 * 1024;
 let take = null;
 let takeId = null;
@@ -77,7 +77,7 @@ function drawPreview(plan) {
     const y = level => level === "H" ? 22 : 61;
     const label = kana.map((k, i) => `${k} ${pattern[i] === "H" ? "high" : "low"}`).join(", ");
     const svg = graph(chart, width, 106, label);
-    svg.style.maxWidth = `${groups.length === 1 ? width * 1.4 : width}px`;
+    svg.style.maxWidth = `${groups.length === 1 ? width * 1.2 : width}px`;
     drawLines(svg, [...pattern], x, y, { stroke: targetInk, "stroke-width": 2.5 });
     kana.forEach((k, i) => {
       const attrs = { x: x(i), "text-anchor": "middle" };
@@ -91,19 +91,14 @@ function drawPreview(plan) {
     (plan.mora.includes("っ") ? " Keep the beat for っ silent." : "");
 }
 
-function updateTakeHeading() {
-  ui.empty.hidden = !ui.preview.hidden || !ui.result.hidden;
-  ui["take-heading"].hidden = !ui.preview.hidden && ui.result.hidden;
-}
-
 function updatePreview({ composing = false, delay = 0 } = {}) {
   clearTimeout(previewTimer);
   const version = ++previewVersion;
   const params = guideParams();
   const show = [...params.values()].some(value => value.trim());
   ui.preview.hidden = !show;
+  ui.empty.hidden = show;
   ui["result-title"].textContent = show && !ui.result.hidden ? "Previous take" : "Your pitch";
-  updateTakeHeading();
   ui["preview-curves"].replaceChildren();
   ui["preview-source"].textContent = "";
   ui["preview-note"].textContent = "";
@@ -133,7 +128,7 @@ function moraDiagram(data) {
       : "Relative pitch by mora. Missing points are unvoiced or uncertain.",
     Math.min(width, 42 * count + 30));
   for (const y of [32, 62, 92]) {
-    svgNode(svg, "line", { x1: 12, x2: width - 12, y1: y, y2: y, stroke: "#eee7ec" });
+    svgNode(svg, "line", { x1: 12, x2: width - 12, y1: y, y2: y, stroke: "var(--grid)" });
   }
   const pitches = data.mora.map(item => item.hz);
   const semitones = pitches.map(hz => hz === null ? null : 12 * Math.log2(hz / data.pitch_reference_hz));
@@ -145,14 +140,14 @@ function moraDiagram(data) {
   const breaks = new Set(data.phrases.slice(1).map(p => p.offset));
   for (const i of breaks) {
     svgNode(svg, "line", { x1: x(i - .5), x2: x(i - .5), y1: 14, y2: 137,
-      stroke: "#c7bccf", "stroke-dasharray": "3 3" });
+      stroke: "var(--edge)", "stroke-dasharray": "3 3" });
   }
   if (data.target) {
     const levels = [...data.target];
     drawLines(svg, levels, x, levelY,
       { stroke: targetInk, "stroke-width": 2.5, "stroke-dasharray": "5 4" }, breaks);
     levels.forEach((level, i) => svgNode(svg, "circle", {
-      cx: x(i), cy: levelY(level), r: 8, fill: "#fffcfa", stroke: targetInk, "stroke-width": 2,
+      cx: x(i), cy: levelY(level), r: 8, fill: "var(--surface)", stroke: targetInk, "stroke-width": 2,
     }));
   }
   const contour = data.accent
@@ -165,7 +160,7 @@ function moraDiagram(data) {
     const particle = data.particle && i === count - 1;
     if (value !== null) {
       const point = svgNode(svg, "circle", {
-        cx: x(i), cy: contourY(value), r: 5.5, fill: particle ? "#fffcfa" : ink,
+        cx: x(i), cy: contourY(value), r: 5.5, fill: particle ? "var(--surface)" : ink,
         stroke: ink, "stroke-width": 2,
       });
       svgNode(point, "title", {}, `${item.kana} · ${item.hz} Hz`);
@@ -195,12 +190,12 @@ function timeline(data) {
     if (!data.alignment_warning && i % 2 === 0) {
       svgNode(svg, "rect", {
         x: x(item.start), y: top, width: x(item.end) - x(item.start),
-        height: bottom - top, fill: "#f1ecf5",
+        height: bottom - top, fill: "var(--canvas)",
       });
     }
   }
   for (const hz of [low, high]) {
-    svgNode(svg, "line", { x1: left, x2: right, y1: y(hz), y2: y(hz), stroke: "#e5dce8" });
+    svgNode(svg, "line", { x1: left, x2: right, y1: y(hz), y2: y(hz), stroke: "var(--grid)" });
     svgNode(svg, "text", { x: left - 7, y: y(hz) + 4, "text-anchor": "end" }, `${hz} Hz`);
   }
   drawLines(svg, pitches, index => x(data.f0[index][0]), y, { stroke: ink, "stroke-width": 2 });
@@ -312,7 +307,6 @@ function render(data) {
   inferredPrompt = !data.prompt && data.target ? data.transcript || "" : "";
   ui.result.hidden = false;
   ui["result-title"].textContent = "Your pitch";
-  updateTakeHeading();
   ui.method.textContent = data.accent?.model ? `${data.method} · ${data.accent.model}` : data.method;
   const voiced = data.mora.filter(mora => mora.hz !== null).length;
   const drop = data.drop;
@@ -367,7 +361,7 @@ function render(data) {
   ui.correct.onclick = () => {
     ui.reading.value = data.recognized;
     updatePreview();
-    ui.reading.closest("details").open = true;
+    ui.overrides.open = true;
     ui.reading.focus();
     status("Check the kana and choose Analyze again to reuse this take.");
   };
@@ -389,9 +383,9 @@ function render(data) {
   if (!data.prompt && data.transcript) {
     ui["support-note"].textContent += " The model chose the words. Check the transcript before judging the scores.";
   }
-  ui["measured-key"].lastChild.textContent = data.accent ? " Estimated H/L" : " Your contour";
+  ui["measured-key"].textContent = data.accent ? "Estimated H/L" : "Your contour";
   ui["target-key"].hidden = !data.target;
-  ui["target-key"].lastChild.textContent = ` ${data.target_source ?? "Target H/L"}`;
+  ui["target-key"].textContent = data.target_source ?? "Target H/L";
   if (usableTiming) moraDiagram(data);
   timeline(data);
   const firstMismatch = data.feedback.find(entry => entry.match === false);
@@ -468,7 +462,6 @@ async function analyzeTake() {
   updateControls();
   stopClip();
   ui.result.hidden = true;
-  updateTakeHeading();
   ui.method.textContent = "";
   status("Analyzing pitch…");
   try {
@@ -661,16 +654,21 @@ async function initialize() {
     ui["mode-info"].textContent += " Sentence targets are estimates. Check the kanji for words that sound alike.";
   }
   else if (config.dictionary) ui["mode-info"].textContent += " UniDic supplies targets for common words.";
-  drills = config.drills.map(drill => {
+  drills = config.drills.map((drill, index) => {
     const button = document.createElement("button");
-    button.className = "drill";
+    button.className = "choice";
+    const number = document.createElement("span");
+    number.className = "data";
+    number.setAttribute("aria-hidden", "true");
+    number.textContent = String(index + 1).padStart(2, "0");
     button.type = "button";
     const word = document.createElement("strong");
     word.lang = "ja";
     word.textContent = drill.word;
     const meaning = document.createElement("span");
+    meaning.className = "meaning";
     meaning.textContent = drill.meaning;
-    button.append(word, meaning);
+    button.append(number, word, meaning);
     ui.drills.append(button);
     button.addEventListener("click", () => choose(drill));
     return { ...drill, button };

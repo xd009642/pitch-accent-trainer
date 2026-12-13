@@ -4,38 +4,28 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Kokoro · Accent review</title>
 <style>
-*{box-sizing:border-box}
-body{margin:0 auto;padding:24px 16px 60px;max-width:780px;background:#f7f4ef;color:#25222c;font:16px/1.5 system-ui,sans-serif}
-header,nav,.actions{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap}
-header{margin-bottom:20px;font-weight:650}
-main{border-radius:20px;padding:clamp(16px,4vw,32px);background:#fffdfa;box-shadow:0 2px 6px #29143c0b,0 12px 40px #29143c08}
-h1{font-size:2.5rem;line-height:1.15;margin:20px 0 8px}
-h2{font-size:1rem;margin:18px 0 8px}
-p{margin:8px 0;text-wrap:pretty}
-small,#count,summary,#note{color:#655e6b;font-size:.88rem}
-#count,small{font-variant-numeric:tabular-nums}
-#sentence{font-size:1.08rem}
-button,label{font:inherit;padding:8px 12px;min-height:44px;background:white;color:#513978;border:1px solid #dcd4e5;cursor:pointer;border-radius:10px}
-button:hover,label:hover{background:#f3eef8}
-button:disabled{opacity:.45;cursor:default}
-button[aria-pressed=true],#save{background:#543e75;color:white}
-button:focus-visible,summary:focus-visible,label:focus-within{outline:3px solid #43796e}
-audio{width:100%;margin:4px 0}
-#options{display:flex;gap:8px;flex-wrap:wrap;margin:10px 0}
-#options button{display:grid;text-align:left;gap:4px;flex:1;min-width:120px}
-#options span{font-size:.84rem;letter-spacing:.1em}
-#plot{display:flex;gap:3px;overflow:auto;margin:8px 0}
-#plot div{text-align:center;background:#f6f2fa;border-radius:8px;padding:4px;min-width:56px;flex:1}
-#plot b,#plot small{display:block}
-#plot i{display:block;height:66px;position:relative}
-#plot i span{position:absolute;background:#297768;left:50%;width:10px;height:10px;border-radius:50%;transform:translate(-50%,50%)}
-summary{cursor:pointer;padding:9px 0}
-.actions{margin-top:16px}
-input[type=file]{position:absolute;width:1px;height:1px;opacity:0}
+/* REDLINE */
+body { max-width: 900px; width: 92%; margin: auto; padding-bottom: 48px; }
+header, .actions { padding: 24px 0; }
+main { width: 100%; }
+h1 { font-size: clamp(38px, 5vw, 54px); margin: 24px 0 12px; }
+h2 { font-size: 22px; margin: 24px 0 12px; }
+p { margin: 8px 0; }
+small, #note { color: var(--muted); }
+#sentence { font-size: 1.1rem; }
+audio { width: 100%; }
+#options { display: flex; gap: 12px; flex-wrap: wrap; margin: 18px 0; }
+#options button { display: grid; justify-content: start; gap: 4px; flex: 1; min-width: min(145px, 100%); }
+#options span { font: 600 14px var(--mono); letter-spacing: .1em; }
+#plot { display: flex; gap: 3px; overflow: auto; margin: 12px 0; }
+#plot div { text-align: center; background: var(--canvas); padding: 4px; min-width: 64px; flex: 1; }
+#plot b, #plot small { display: block; }
+#plot i { display: block; height: 66px; position: relative; }
+#plot i span { position: absolute; background: var(--action); left: 50%; width: 10px; height: 10px; border-radius: 50%; transform: translate(-50%, 50%); }
 </style>
-<header><span>音　Kokoro / Accent review</span><span id="count"></span></header>
-<main>
-<nav><button id="prev">← Back</button><small id="position"></small><button id="next">Next →</button></nav>
+<header class="row kicker"><span>音　Kokoro / Accent review</span><span id="count"></span></header>
+<main class="stage">
+<nav class="row"><button id="prev">← Back</button><small id="position"></small><button id="next">Next →</button></nav>
 <h1 lang="ja" id="word"></h1>
 <p lang="ja" id="reading"></p>
 <p id="sentence" lang="ja"></p>
@@ -47,16 +37,16 @@ input[type=file]{position:absolute;width:1px;height:1px;opacity:0}
 <h2>Where do you hear the drop?</h2>
 <p>Choose flat or the mora immediately before the fall. Skip clipped words, wrong readings and unclear contours.</p>
 <div id="options"></div>
-<button id="skip">Skip this clip</button> <button id="reset">Clear choice</button>
+<div class="buttons"><button id="skip">Skip this clip</button><button id="reset">Clear choice</button></div>
 <details id="evidence"><summary>Show UniDic suggestions and measured pitch</summary>
 <p id="dictionary"></p>
 <div id="plot"></div>
 <small id="estimate"></small>
 </details>
 </main>
-<div class="actions">
-<label>Load decisions<input type="file" id="load" accept=".jsonl"></label>
-<button id="save">Save decisions</button>
+<div class="actions buttons">
+<label class="button">Load decisions<input class="visually-hidden" type="file" id="load" accept=".jsonl"></label>
+<button class="primary" id="save">Save decisions</button>
 <button id="export" disabled>Export reviewed labels</button>
 </div>
 <p id="note" role="status">Decisions stay in this tab. Save them before closing to resume later.</p>
@@ -126,6 +116,7 @@ function render() {
   ui.options.replaceChildren();
   r.patterns.forEach((levels,i) => {
     const button = document.createElement("button");
+    button.className = "choice";
     button.append(i ? i + " · After " + r.mora[i-1].kana : "0 · Flat");
     const pattern = document.createElement("span");
     pattern.textContent = levels;
