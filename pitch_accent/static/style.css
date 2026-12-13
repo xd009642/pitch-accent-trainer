@@ -63,7 +63,7 @@ h3 { font-size: 21px; }
 #result { margin-top: 24px; }
 #result .row { margin-bottom: 12px; }
 #result h3 { margin: 18px 0 8px; }
-#recognized { margin-top: 6px; }
+#recognized, #recognition-details, #aligned-reading { margin-top: 6px; }
 #use-transcript { margin-right: var(--unit); }
 #phrases, .legend, .clips { display: flex; flex-wrap: wrap; gap: var(--unit); margin-top: 18px; }
 #phrases div { display: grid; flex: auto; gap: 4px; background: var(--canvas); padding: 12px; }

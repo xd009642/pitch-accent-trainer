@@ -100,9 +100,13 @@
       </div>
       <div class="panel">
         <p id="summary"></p>
-        <p id="recognized" class="muted" hidden></p>
-        <button type="button" class="text-button" id="use-transcript" hidden>Edit the transcript</button>
-        <button type="button" class="text-button" id="correct" hidden>Edit the recognized reading</button>
+        <p id="aligned-reading" hidden></p>
+        <details id="recognition-details" hidden>
+          <summary>Speech recognition guess</summary>
+          <p id="recognized" class="muted" hidden></p>
+          <button type="button" class="text-button" id="use-transcript" hidden>Edit the transcript</button>
+          <button type="button" class="text-button" id="correct" hidden>Edit the recognized reading</button>
+        </details>
         <div id="phrases" aria-label="Expected pitch by phrase" hidden></div>
         <div id="legend" class="legend data">
           <span class="measured" id="measured-key">Your contour</span>

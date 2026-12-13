@@ -98,6 +98,59 @@ class SpellingTests(unittest.TestCase):
 
 
 class AlignmentScores(unittest.TestCase):
+    def test_prompt_timing_distinguishes_substitution_from_missing_beat(self):
+        """A different final sound can have a clear onset. Silence cannot supply it."""
+        from pitch_accent.zipa_mora import prompt_alignment
+
+        tokens = ["", "あ", "め", "が", "か"]
+        logits = np.eye(5)[[0, 1, 0, 2, 0, 4, 0]] * 9
+        logits[5, 3] = 3
+        logits[5, 0] = 8
+        for blank, expected in [(False, set()), (True, {2})]:
+            if blank:
+                logits[5] = [9, 0, 0, 3, 0]
+            path, scores = prompt_alignment(logits, tokens, list("あめが"), ())
+            self.assertEqual(path.uncertain, expected)
+            self.assertEqual(len(scores), 3)
+            self.assertLess(scores[2][0], 0.1)
+
+    def test_short_prompt_retry_needs_stable_onsets_and_explained_speech(self):
+        """Grid shifts may resolve a weak が but cannot conceal an extra word."""
+        from pitch_accent.zipa_mora import prompt_alignment
+
+        tokens = ["", "あ", "め", "が", "か"]
+        original = np.eye(5)[[0, 1, 0, 2, 0, 4, 0, 0, 0, 0]] * 12
+        original[5, 3] = 1
+        clearer = original.copy()
+        clearer[5, 3] = 11
+        shifted = np.roll(clearer, 1, axis=0)
+        moved = clearer.copy()
+        moved[[5, 9]] = moved[[9, 5]]
+        extra = original.copy()
+        extra[8] = [0, 0, 0, 0, 12]
+        for base, last, accepted in [
+            (original, shifted, True),
+            (original, moved, False),
+            (extra, shifted, False),
+        ]:
+            path, scores = prompt_alignment(
+                base, tokens, list("あめが"), (original, clearer, last)
+            )
+            self.assertEqual(bool(scores), accepted)
+            np.testing.assert_array_equal(path.starts, [1, 3, 5])
+
+    def test_one_shared_sound_cannot_rescue_two_mora(self):
+        """A matching あ alone must not validate あか over a conflicting second beat."""
+        from pitch_accent.zipa_mora import prompt_alignment
+
+        tokens = ["", "あ", "か", "め"]
+        base = np.eye(4)[[0, 1, 0, 3, 0]] * 10
+        base[3, 2] = 2
+        clearer = base.copy()
+        clearer[3, 2] = 9
+        _, scores = prompt_alignment(base, tokens, list("あか"), (base, clearer, base))
+        self.assertFalse(scores)
+
     def test_padding_is_removed_before_clipping_to_the_recording(self):
         """The same emission at frame six spans 110–130 ms before edge extension."""
         from pitch_accent.local_model import mora_spans

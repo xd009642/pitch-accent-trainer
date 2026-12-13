@@ -11,7 +11,17 @@ from pathlib import Path
 import numpy as np
 
 from .acoustics import RATE, decode, trim
-from .local_model import decode_mora, load_mora_model, mora_paths, mora_spans, predict
+from .local_model import (
+    MAX_GAP,
+    MISMATCH,
+    decode_mora,
+    forced_path,
+    load_mora_model,
+    mora_ids,
+    mora_paths,
+    mora_spans,
+    predict,
+)
 from .long_vowels import spell
 from .mora_lm import PrefixScores, load_language
 from .reference import split_mora, tokenize_mora
@@ -160,6 +170,8 @@ class PracticeEvidence:
     acoustic_reading: str
     scores: dict[int, tuple[float, str | None]]
     reductions: dict[int, str]
+    uncertain: set[int]
+    recovered: bool
 
 
 def short_utterance(seconds, heard, acoustic):
@@ -183,6 +195,36 @@ def _offset_logits(session, audio, primary):
         yield acoustics(frames, primary)[0]
 
 
+def stable_retry(path, ids, offsets):
+    # Never rescue a substring when unassigned speech alone fails the check.
+    # Compare each shifted onset to the original within two frames (40 ms).
+    # In a two-mora word one shared sound was enough to rescue unrelated
+    # readings. Keep the original whole-path veto for these shortest prompts.
+    if len(ids) < 3 or path.extra > MAX_GAP or len(offsets) != 3:
+        return False
+    shifted = [forced_path(view, ids) for view in offsets]
+    return all(np.all(abs(p.starts - path.starts) <= 2) for p in shifted) and any(
+        p.gap <= MAX_GAP and np.all(p.token_gaps <= MAX_GAP) for p in shifted
+    )
+
+
+def prompt_alignment(logits, tokens, mora, offsets):
+    """Validate timing against the supplied reading, independently of either ASR guess."""
+    ids = mora_ids(mora, tokens)
+    path = forced_path(logits, ids)
+    if np.count_nonzero(path.token_gaps <= MAX_GAP) * 2 < len(ids):
+        return path, []
+    retry = path.gap > MAX_GAP
+    if retry and (path.uncertain or not stable_retry(path, ids, offsets)):
+        return path, []
+    values = support(mora, tokens, logits, *offsets)
+    # Unrelated words can have equally stable beats. For a retry, require
+    # at least one expected mora to beat all substitutions and deletion together.
+    if retry and not any(score > 0.5 for score, _ in values):
+        return path, []
+    return path, values
+
+
 def recognize_practice(audio, reading, directory, reazon_dir=None):
     speech, _ = trim(audio)
     session, primary, secondary, lm = practice_model(directory)
@@ -191,6 +233,7 @@ def recognize_practice(audio, reading, directory, reazon_dir=None):
     # Decode independently of the prompt. Only the robust head supplies timings,
     # even when another head helps choose the recognized sequence.
     acoustic = decode_heads(frames, scores, lm, secondary)
+    prompted = bool(reading)
     transcript = None
     heard = acoustic
     if reazon_dir:
@@ -217,22 +260,34 @@ def recognize_practice(audio, reading, directory, reazon_dir=None):
         if all(k in tokens for k in expected):
             spoken, anchors, reduced = spoken_form(expected, logits, tokens)
             reading = "".join(spoken)
-    mora, spans, heard, warning = mora_spans(
-        *scores,
-        reading,
-        len(audio) / RATE,
-        heard=heard,
-        frame_origin=TIMING_CORRECTION - PADDING / RATE,
-    )
+    duration = len(audio) / RATE
+    origin = TIMING_CORRECTION - PADDING / RATE
+    seconds = len(speech) / RATE
+    uncertain = set()
+    recovered = False
+    offsets = ()
+    if prompted:
+        mora = split_mora(reading)
+        if seconds <= 1.1 and len(mora) <= 6:
+            offsets = tuple(_offset_logits(session, audio, primary))
+        path, values = prompt_alignment(logits, tokens, mora, offsets)
+        uncertain = path.uncertain
+        warning = None if values else MISMATCH
+        recovered = bool(values and path.gap > MAX_GAP)
+        spans = path.intervals(duration, origin)
+    else:
+        mora, spans, heard, warning = mora_spans(
+            *scores, reading, duration, heard=heard, frame_origin=origin
+        )
+        if not warning and short_utterance(seconds, heard, acoustic):
+            offsets = tuple(_offset_logits(session, audio, primary))
+        values = support(mora, tokens, logits, *offsets) if not warning else []
     evidence = {}
-    if not warning:
+    if values:
         positions = anchors if reduced else range(len(mora))
-        offsets = ()
-        if short_utterance(len(speech) / RATE, heard, acoustic):
-            offsets = _offset_logits(session, audio, primary)
-        values = support(mora, tokens, logits, *offsets)
         evidence = dict(zip(positions, values, strict=True))
     if reduced:
+        uncertain = {anchors[i] for i in uncertain}
         # Preserve dictionary indices. A collapsed beat has no audio to replay
         # and must never borrow its neighbor's pitch or count toward pace.
         mapped = np.zeros((len(expected), 2))
@@ -246,7 +301,7 @@ def recognize_practice(audio, reading, directory, reazon_dir=None):
         spans,
         heard,
         warning,
-        PracticeEvidence(transcript, acoustic, evidence, reduced),
+        PracticeEvidence(transcript, acoustic, evidence, reduced, uncertain, recovered),
     )
 
 

@@ -42,7 +42,7 @@ The server automatically selects the [combined recognizer](context-experiments.m
 python -m pitch_accent analyze your-recording.wav --reazon-dir models/reazon-k2
 ```
 
-Leave the prompt empty for automatic transcription. Check the transcript before interpreting your results. Enter the intended sentence and select **Analyze again** to correct a recognition error. A supplied reading controls alignment while recognition still runs independently. The optional `practice` dependencies include ONNX Runtime, UniDic and Open JTalk. Git LFS supplies the model weights.
+Leave the prompt empty for automatic transcription. Check the transcript before interpreting your results. Enter the intended sentence and select **Analyze again** to correct a recognition error. With a prompt or reading, the app aligns the expected kana and puts the independent transcript under **Speech recognition guess**. For a kana-only correction, supply the target pattern or Japanese text if you want a particular accent. [Uncertain timings](acoustics.md#prompted-zipa-alignment) are excluded from coaching. The optional `practice` dependencies include ONNX Runtime, UniDic and Open JTalk. Git LFS supplies the model weights.
 
 With the [dictionary frontend](dictionary.md), each accent phrase gets its own estimated H/L pattern. Select a mora to replay it and inspect its [pronunciation evidence](acoustics.md). Speaking rate excludes longer pauses. Overall rate includes them. The comparison range comes from native read speech and is shown for ten or more timed mora.
 

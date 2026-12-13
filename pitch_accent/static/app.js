@@ -191,7 +191,7 @@ function timeline(data) {
   const svg = graph(ui.timeline, width, 140,
     "Fundamental frequency in hertz across the recording", 380);
   for (const [i, item] of data.mora.entries()) {
-    if (!data.alignment_warning && i % 2 === 0) {
+    if (!data.alignment_warning && item.pronunciation?.reason !== "uncertain_timing" && i % 2 === 0) {
       svgNode(svg, "rect", {
         x: x(item.start), y: top, width: x(item.end) - x(item.start),
         height: bottom - top, fill: "var(--canvas)",
@@ -294,13 +294,14 @@ function renderCoaching(data, usable) {
   const scoring = usable && data.mora.some(m => m.pronunciation);
   ui["support-title"].hidden = ui["support-note"].hidden = !scoring;
   ui["support-note"].textContent =
-    "Tap to replay. Scores show how strongly the audio supports each mora out of 100. Low scores are worth a listen. A dash means the sound may be reduced or devoiced.";
+    "Tap to replay. Scores show how strongly the audio supports each mora out of 100. Low scores are worth a listen. A dash means the sound may be reduced, devoiced or hard to locate.";
   ui["sound-hint"].textContent = "";
 }
 
 function soundDescription(item) {
   const p = item.pronunciation;
   if (!p) return "";
+  if (p.reason === "uncertain_timing") return "Uncertain timing. No individual score or replay.";
   if (p.reason === "reduction") return `Possible contraction · heard as part of ${p.variant}. No individual score.`;
   if (p.reason === "possible_devoicing") return "This vowel may be devoiced in natural speech. No score.";
   let text = `${item.kana} · acoustic support ${p.score}/100.`;
@@ -310,7 +311,7 @@ function soundDescription(item) {
 }
 
 function render(data) {
-  inferredPrompt = !data.prompt && data.target ? data.transcript || "" : "";
+  inferredPrompt = !data.prompted && data.target ? data.transcript || "" : "";
   ui.result.hidden = false;
   ui["result-title"].textContent = "Your pitch";
   ui.method.textContent = data.accent?.model ? `${data.method} · ${data.accent.model}` : data.method;
@@ -336,6 +337,13 @@ function render(data) {
     summary += " Multiple drops in this take.";
   }
   const usableTiming = !data.alignment_warning;
+  const uncertain = data.mora.filter(item => item.pronunciation?.reason === "uncertain_timing");
+  if (data.alignment_recovered) summary += " Tentative estimate. Timing was stable across repeat checks, but the sounds were less clear.";
+  if (uncertain.length) summary += " Uncertain timing for " + uncertain.map(m => m.kana).join("、") + ". Only reliable intervals are scored.";
+  ui["aligned-reading"].hidden = !data.prompted;
+  ui["aligned-reading"].textContent = (usableTiming ? "Aligned reading · " : "Expected reading · ") + data.reading;
+  ui["recognition-details"].hidden = !data.recognized && !data.transcript && !data.phones.length;
+  ui["recognition-details"].open = !data.prompted;
   renderCoaching(data, usableTiming);
   ui["use-transcript"].hidden = !data.transcript;
   ui["use-transcript"].onclick = () => {
@@ -343,7 +351,7 @@ function render(data) {
     ui.prompt.focus();
     status("Check the text and choose Analyze again to update the pitch target.");
   };
-  const missing = data.mora.filter(m => m.hz === null);
+  const missing = data.mora.filter(m => m.hz === null && m.pronunciation?.reason !== "uncertain_timing");
   ui["pitch-gaps"].hidden = !usableTiming || !missing.length;
   const gaps = [];
   if (missing.some(m => m.kana === "っ")) gaps.push("The closure っ has no pitch.");
@@ -371,22 +379,17 @@ function render(data) {
     ui.reading.focus();
     status("Check the kana and choose Analyze again to reuse this take.");
   };
-  ui.recognized.hidden = !data.recognized && !data.phones.length;
-  ui.recognized.textContent = data.recognized ? `Recognized kana · ${data.recognized}` : "";
-  if (data.transcript) {
-    ui.recognized.textContent = `Transcript · ${data.transcript} · ${ui.recognized.textContent}`;
-  }
-  if (data.phones.length) {
-    const trace = data.phones.map(phone => phone.ipa).join(" ");
-    ui.recognized.textContent += data.recognized ? ` · Phones ${trace}` : `Recognized phones · ${trace}`;
-  }
-  if (data.recognized && data.recognized !== data.reading) {
-    ui.recognized.textContent += ` · Aligned reading ${data.reading}`;
-  }
+  const guesses = [];
+  if (data.transcript) guesses.push("Transcript · " + data.transcript);
+  if (data.recognized && data.recognized !== data.transcript) guesses.push("Recognized kana · " + data.recognized);
+  if (data.phones.length) guesses.push("Recognized phones · " + data.phones.map(phone => phone.ipa).join(" "));
+  ui.recognized.hidden = !guesses.length;
+  ui.recognized.textContent = guesses.join(" · ");
   if (data.target && data.target_options.length) {
-    ui.recognized.textContent += ` · Other UniDic patterns · ${data.target_options.join(" or ")}`;
+    const location = data.prompted ? ui["aligned-reading"] : ui.recognized;
+    location.textContent += ` · Other UniDic patterns · ${data.target_options.join(" or ")}`;
   }
-  if (!data.prompt && data.transcript) {
+  if (!data.prompted && data.transcript) {
     ui["support-note"].textContent += " The model chose the words. Check the transcript before judging the scores.";
   }
   ui["measured-key"].textContent = data.accent ? "Estimated H/L" : "Your contour";
@@ -406,7 +409,7 @@ function render(data) {
       (expected === "rise" ? "Raise your pitch" : "Lower your pitch");
     ui.feedback.textContent = `${cue} from ${from} to ${to}, then record again.`;
   } else if (measured.length) {
-    ui.feedback.textContent = measured.length === data.feedback.length ?
+    ui.feedback.textContent = !uncertain.length && measured.length === data.feedback.length ?
       "The pitch movements match this target." : "The measurable pitch movements match this target.";
   } else if (data.target_options.length) {
     ui.feedback.textContent = `UniDic lists several targets (${data.target_options.join(" or ")}). Choose one in the target field.`;
@@ -432,8 +435,9 @@ function render(data) {
     }
     const description = `${item.start.toFixed(2)}–${item.end.toFixed(2)} s · ${item.hz ?? "unmeasured"}${item.hz ? " Hz" : ""}`;
     button.title = description + " " + sound;
-    button.setAttribute("aria-label", `Play ${item.kana}, ${description} ${sound}`);
-    button.dataset.unavailable = String(item.end <= item.start);
+    const unavailable = item.end <= item.start || item.pronunciation?.reason === "uncertain_timing";
+    button.setAttribute("aria-label", unavailable ? `${item.kana}. ${sound}` : `Play ${item.kana}, ${description} ${sound}`);
+    button.dataset.unavailable = String(unavailable);
     button.addEventListener("click", () => {
       ui["sound-hint"].textContent = sound;
       playClip(button, item);

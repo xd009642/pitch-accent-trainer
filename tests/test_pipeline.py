@@ -437,6 +437,23 @@ class HttpTests(unittest.TestCase):
             "POST", "/api/analyze?" + urlencode({"prompt": last["word"]}), silence
         )
         self.assertEqual(failure["status"], 422)
+        analyses = []
+        model, reazon = bundled_models(SAMPLE.parent)
+        if model and SAMPLE.is_file():
+            for fields in (
+                {"prompt": "雨が", "reading": "あめが"},
+                {},
+                {"reading": "あめが"},
+            ):
+                status, _, body = self.request(
+                    "POST",
+                    "/api/analyze?" + urlencode(fields),
+                    SAMPLE.read_bytes(),
+                    mora_model=model,
+                    reazon_dir=reazon,
+                )
+                self.assertEqual(status, 200, body)
+                analyses.append(json.loads(body))
         subprocess.run(
             ["node", Path(__file__).with_name("frontend.cjs")],
             input=json.dumps(
@@ -445,6 +462,7 @@ class HttpTests(unittest.TestCase):
                     previews=previews,
                     silence=b64encode(silence).decode(),
                     failure=failure,
+                    analyses=analyses,
                 )
             ),
             text=True,
@@ -718,6 +736,9 @@ class HttpTests(unittest.TestCase):
             self.assertEqual(status, 200, body)
             results.append(json.loads(body))
         guess, prompted, mismatch = results
+        self.assertFalse(guess["prompted"])
+        self.assertTrue(prompted["prompted"])
+        self.assertTrue(mismatch["prompted"])
         self.assertTrue(guess["recognized"])
         self.assertEqual(guess["reading"], guess["recognized"])
         self.assertEqual(prompted["recognized"], guess["recognized"])

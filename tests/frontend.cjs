@@ -5,7 +5,7 @@ const { join } = require("node:path");
 const { setTimeout: delay } = require("node:timers/promises");
 const { JSDOM, VirtualConsole } = require("jsdom");
 
-const { config, previews, silence, failure } = JSON.parse(readFileSync(0, "utf8"));
+const { config, previews, silence, failure, analyses } = JSON.parse(readFileSync(0, "utf8"));
 const read = name => readFileSync(join(__dirname, "../pitch_accent/static", name), "utf8");
 const consoleEvents = new VirtualConsole();
 consoleEvents.on("jsdomError", error => {
@@ -67,5 +67,21 @@ async function exercise() {
   assert.ok(get("result").hidden);
   assert.ok(!get("retry").disabled);
   URL.revokeObjectURL(get("player").src);
+
+  // A new prompt (including a kana-only correction) must collapse the previous
+  // guess. Even on a mismatch the supplied reading stays visible.
+  for (const [index, result] of analyses.entries()) {
+    window.render(result);
+    const free = index === 1;
+    const details = get("recognized").closest("details");
+    assert.ok(details);
+    assert.ok(!details.hidden);
+    assert.equal(details.open, free);
+    assert.equal(get("aligned-reading").hidden, free);
+    if (!free) assert.ok(get("aligned-reading").textContent.includes("あめが"));
+    assert.ok(get("recognized").textContent.includes(result.recognized));
+    assert.ok(details.contains(get("correct")));
+    assert.ok(details.contains(get("use-transcript")));
+  }
 }
 exercise().finally(() => window.close());

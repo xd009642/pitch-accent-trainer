@@ -1,5 +1,6 @@
 """Small CPU acoustic model for Japanese mora recognition."""
 
+from dataclasses import dataclass
 from functools import lru_cache
 from pathlib import Path
 from zipfile import BadZipFile
@@ -152,6 +153,67 @@ def decode_mora(logits, tokens, language, *, recurrent=None):
     return "".join(tokens[k] for k in best)
 
 
+MAX_GAP = 3.5
+MISMATCH = "The audio and the reading disagree. Check the prompt and record again."
+
+
+@dataclass
+class MoraPath:
+    starts: np.ndarray
+    ends: np.ndarray
+    gap: float
+    extra: float
+    token_gaps: np.ndarray
+    uncertain: set[int]
+
+    def intervals(self, duration, frame_origin):
+        starts, ends = self.starts, self.ends
+        # Map emissions into real audio before clipping away any encoder padding.
+        # Leave the middle of long blank runs available for pauses.
+        left = (starts - 0.5) * STRIDE + frame_origin
+        right = (ends - 0.5) * STRIDE + frame_origin
+        gaps = np.minimum((left[1:] - right[:-1]) / 2, 0.090)
+        right[:-1] += gaps
+        left[1:] -= gaps
+        left[0] -= 0.090
+        right[-1] += 0.090
+        spans = np.column_stack((left, right))
+        return np.clip(spans, 0, duration)
+
+
+def mora_ids(mora, tokens):
+    vocabulary = {k: i for i, k in enumerate(tokens)}
+    try:
+        return [vocabulary[k] for k in mora]
+    except KeyError as exc:
+        raise ValueError(
+            f"No {exc.args[0]} token in the mora model. Try a phonetic reading."
+        ) from exc
+
+
+def forced_path(logits, ids):
+    starts, ends = viterbi(logits, ids, 0)
+    # Compare complete paths. Forcing a short prompt over extra words replaces
+    # their emissions with blanks, even when every requested token was present.
+    forced = np.zeros(len(logits), dtype=int)
+    for start, end, token in zip(starts, ends, ids, strict=True):
+        forced[start:end] = token
+    selected = logits[np.arange(len(logits)), forced]
+    gaps = logits.max(axis=1) - selected
+    # A competing label can still locate a sound. Only mark a beat missing
+    # when every forced frame strongly favors blank over the requested label.
+    blank = (logits.argmax(axis=1) == 0) & (gaps > MAX_GAP)
+    runs = list(zip(starts, ends, strict=True))
+    return MoraPath(
+        starts,
+        ends,
+        gaps.sum() / len(ids),
+        gaps[forced == 0].sum() / len(ids),
+        np.array([gaps[a:b].min() for a, b in runs]),
+        {i for i, (a, b) in enumerate(runs) if blank[a:b].all()},
+    )
+
+
 def mora_spans(
     logits, tokens, language, reading, duration, offset=0, *, heard=None, frame_origin=0
 ):
@@ -161,21 +223,8 @@ def mora_spans(
     if reading is None and not heard:
         raise ValueError("No mora were recognized. Try a clearer recording.")
     mora = split_mora(reading if reading is not None else heard)
-    vocabulary = {k: i for i, k in enumerate(tokens)}
-    try:
-        ids = [vocabulary[k] for k in mora]
-    except KeyError as exc:
-        raise ValueError(
-            f"No {exc.args[0]} token in the mora model. Try a phonetic reading."
-        ) from exc
-
-    starts, ends = viterbi(logits, ids, 0)
-    # Compare complete paths. Forcing a short prompt over extra words replaces
-    # their emissions with blanks, even when every requested token was present.
-    forced = np.zeros(len(logits), dtype=int)
-    for start, end, token in zip(starts, ends, ids, strict=True):
-        forced[start:end] = token
-    gap = (logits.max(axis=1) - logits[np.arange(len(logits)), forced]).sum()
+    ids = mora_ids(mora, tokens)
+    path = forced_path(logits, ids)
     warning = None
     if reading is None:
         # Even the winning path can be an unsupported guess on a new voice.
@@ -183,26 +232,14 @@ def mora_spans(
         probability = np.exp(logits - logits.max(axis=1, keepdims=True))
         probability /= probability.sum(axis=1, keepdims=True)
         support = [
-            probability[a:b, k].max() for a, b, k in zip(starts, ends, ids, strict=True)
+            probability[a:b, k].max()
+            for a, b, k in zip(path.starts, path.ends, ids, strict=True)
         ]
         if np.mean(support) < 0.70:
             warning = "The guessed reading is uncertain. Edit the kana and analyze this take again."
-    elif gap / len(ids) > 3.5:
-        warning = (
-            "The audio and the reading disagree. Check the prompt and record again."
-        )
-
-    # Map emissions into real audio before clipping away any encoder padding.
-    # Leave the middle of long blank runs available for pauses.
-    left = (starts - 0.5) * STRIDE + frame_origin
-    right = (ends - 0.5) * STRIDE + frame_origin
-    gaps = np.minimum((left[1:] - right[:-1]) / 2, 0.090)
-    right[:-1] += gaps
-    left[1:] -= gaps
-    left[0] -= 0.090
-    right[-1] += 0.090
-    spans = np.column_stack((left, right))
-    return mora, np.clip(spans, 0, duration) + offset, heard, warning
+    elif path.gap > MAX_GAP:
+        warning = MISMATCH
+    return mora, path.intervals(duration, frame_origin) + offset, heard, warning
 
 
 def recognize_mora(audio, reading, path):

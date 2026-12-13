@@ -325,7 +325,10 @@ def analyze_audio(
     reading, target, dictionary_reading, options, dictionary_particle = resolve_prompt(
         prompt, reading, target, dictionary_dir
     )
+    prompted = reading is not None
     phones = []
+    uncertain = set()
+    recovered = False
     transcript = acoustic = evidence = None
     reduced = {}
     alignment_warning = None
@@ -341,6 +344,8 @@ def analyze_audio(
         acoustic = trace.acoustic_reading
         evidence = trace.scores
         reduced = trace.reductions
+        uncertain = trace.uncertain
+        recovered = trace.recovered
         method = (
             "ZIPA mora CTC"
             if directory.name == "robust"
@@ -376,12 +381,16 @@ def analyze_audio(
                 "The take is very long for this reading. Record just the prompt."
             )
 
-    if not prompt.strip() and transcript and dictionary_dir and not target:
+    if not prompted and transcript and dictionary_dir and not target:
         dictionary_reading, options, dictionary_particle = unidic_prompt(
             transcript, dictionary_dir
         )
     target, source, options, phrases = targets(
-        prompt.strip() or transcript, mora, target, dictionary_reading, options
+        prompt.strip() if prompted else transcript,
+        mora,
+        target,
+        dictionary_reading,
+        options,
     )
     if options and source != "Practice target":
         particle = particle or dictionary_particle
@@ -397,11 +406,14 @@ def analyze_audio(
 
     times, f0 = pitch_track(audio)
     boundaries = {p["offset"] for p in phrases}
+    excluded = reduced.keys() | uncertain
     # Each backend returns half-open intervals. CTC permits gaps across pauses.
     if mora_model and not alignment_warning:
         pitches = aligned_pitches(
-            times, f0, spans, mora, reduced, boundaries, audio=audio
+            times, f0, spans, mora, excluded, boundaries, audio=audio
         )
+        for i in uncertain:
+            pitches[i] = None
     else:
         pitches = mora_pitches(times, f0, spans, mora)
     if not np.any(f0 > 0) or (
@@ -425,7 +437,7 @@ def analyze_audio(
     if (
         single_phrase
         and len(phrases) <= 1
-        and not reduced
+        and not excluded
         and not any(ch in (prompt + (reading or "")) for ch in "。！？!?、")
     ):
         if accent_model is None:
@@ -443,18 +455,22 @@ def analyze_audio(
     feedback = []
     if target and not alignment_warning and (phrases or single_phrase):
         for i, pair in enumerate(compare(target, mora, pitches)):
-            if i + 1 in boundaries or pauses[i] or i in reduced or i + 1 in reduced:
+            if i + 1 in boundaries or pauses[i] or i in excluded or i + 1 in excluded:
                 continue
             feedback.append(dict(index=i, **pair))
     if evidence and not alignment_warning:
         details = pronunciation(mora, pitches, evidence, reduced)
+        for i in uncertain:
+            details[i] = dict(score=None, reason="uncertain_timing")
     else:
         details = [None] * len(mora)
     return {
         "transcript": transcript,
         "acoustic_reading": acoustic,
         "phrases": phrases,
-        "pace": pace(spans) if not alignment_warning else None,
+        "pace": pace(spans) if not alignment_warning and not uncertain else None,
+        "prompted": prompted,
+        "alignment_recovered": recovered,
         "prompt": prompt or None,
         "reading": "".join(mora),
         "method": method,
@@ -489,6 +505,6 @@ def analyze_audio(
         "feedback": feedback,
         "accent": accent,
         "drop": observed_drop(pitches)
-        if len(mora) <= 8 and single_phrase and len(phrases) <= 1
+        if len(mora) <= 8 and single_phrase and len(phrases) <= 1 and not uncertain
         else None,
     }
