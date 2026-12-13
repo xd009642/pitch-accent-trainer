@@ -10,7 +10,6 @@ let takeId = null;
 let takeURL = null;
 let recorder = null;
 let acquiringMicrophone = false;
-let deadline = null;
 let busy = false;
 let drills = [];
 let inferredPrompt = "";
@@ -450,7 +449,7 @@ function status(message, error = false) {
 
 function updateControls() {
   ui.record.disabled = busy || acquiringMicrophone ||
-    !navigator.mediaDevices?.getUserMedia || !window.MediaRecorder;
+    !navigator.mediaDevices?.getUserMedia || !window.AudioContext || !window.AudioWorkletNode;
   const recording = acquiringMicrophone || !!recorder;
   for (const control of [ui.prompt, ui.reading, ui.target, ui.particle, ui.recognize, ui.random, ui.correct, ui["use-transcript"],
     ...ui.drills.querySelectorAll("button"), ...ui["mora-clips"].querySelectorAll("button")]) {
@@ -526,47 +525,87 @@ function choose(drill) {
 
 ui.record.addEventListener("click", async () => {
   if (recorder) {
-    if (recorder.state === "recording") recorder.stop();
+    recorder.stop();
     return;
   }
-  let stream;
   acquiringMicrophone = true;
   stopClip();
   ui.player.pause();
   ui["guide-audio"].pause();
+  status("Waiting for your microphone…");
   updateControls();
+
+  let context, stream, worklet;
+  function release() {
+    window.removeEventListener("pagehide", cancel);
+    if (worklet) {
+      worklet.onprocessorerror = null;
+      worklet.port.onmessage = null;
+      worklet.port.close();
+      worklet.disconnect();
+    }
+    stream?.getTracks().forEach(track => {
+      track.onended = null;
+      track.stop();
+    });
+    context?.close();
+    recorder = null;
+    ui.record.setAttribute("aria-pressed", "false");
+    ui["record-label"].textContent = "Record";
+    updateControls();
+  }
+  function cancel() {
+    release();
+    status("");
+  }
+  function interrupted() {
+    release();
+    status("The microphone stopped. Please retry.", true);
+  }
+
   try {
+    context = new AudioContext();
+    await context.resume();
+    await context.audioWorklet.addModule("/pcm.js");
     stream = await navigator.mediaDevices.getUserMedia({
       audio: { channelCount: 1, autoGainControl: false, echoCancellation: false, noiseSuppression: false },
     });
-    const capture = new MediaRecorder(stream);
-    const chunks = [];
-    capture.addEventListener("dataavailable", event => {
-      if (event.data.size) chunks.push(event.data);
-    });
-    capture.addEventListener("stop", () => {
-      clearTimeout(deadline);
-      stream.getTracks().forEach(track => track.stop());
-      recorder = null;
-      ui.record.setAttribute("aria-pressed", "false");
-      ui["record-label"].textContent = "Record";
-      if (chunks.length) {
+    const source = context.createMediaStreamSource(stream);
+    worklet = new AudioWorkletNode(context, "capture", { channelCount: 1, channelCountMode: "explicit" });
+    const recording = new PracticeRecording(context.sampleRate);
+    let stopping = false;
+    function stop() {
+      if (recording.countdown) return cancel();
+      if (stopping) return;
+      stopping = true;
+      worklet.port.postMessage("stop");
+    }
+    function showCue() {
+      const seconds = recording.countdown;
+      ui["record-label"].textContent = seconds ? "Cancel · " + seconds : "Stop recording";
+      status(seconds ? "Get ready… " + seconds : "Speak now.");
+    }
+    worklet.port.onmessage = ({data: block}) => {
+      if (block === null) {
+        release();
         const id = ui.archive.checked ? crypto.randomUUID().replaceAll("-", "") : null;
-        useTake(new Blob(chunks, { type: capture.mimeType }), id);
+        useTake(recording.wav(), id);
+        return;
       }
-      else status("The microphone did not capture audio.", true);
-      updateControls();
-    });
-    capture.start();
-    recorder = capture;
-    deadline = setTimeout(() => {
-      if (capture.state === "recording") capture.stop();
-    }, 14500);
+      const seconds = recording.countdown;
+      recording.push(block);
+      if (seconds !== recording.countdown) showCue();
+      if (recording.full) stop();
+    };
+    worklet.onprocessorerror = interrupted;
+    stream.getAudioTracks()[0].onended = interrupted;
+    source.connect(worklet).connect(context.destination);
+    window.addEventListener("pagehide", cancel);
+    recorder = { stop };
     ui.record.setAttribute("aria-pressed", "true");
-    ui["record-label"].textContent = "Stop recording";
-    status("Recording…");
+    showCue();
   } catch (error) {
-    if (stream) stream.getTracks().forEach(track => track.stop());
+    release();
     status(`Microphone unavailable. ${error.message}`, true);
   } finally {
     acquiringMicrophone = false;

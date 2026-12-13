@@ -105,6 +105,8 @@ class PracticeHandler(BaseHTTPRequestHandler):
             "/type.css": ("type.css", "text/css; charset=utf-8"),
             "/inter-display.woff2": ("inter-display.woff2", "font/woff2"),
             "/theme.js": ("theme.js", "text/javascript; charset=utf-8"),
+            "/pcm.js": ("pcm.js", "text/javascript; charset=utf-8"),
+            "/recording.js": ("recording.js", "text/javascript; charset=utf-8"),
             "/app.js": ("app.js", "text/javascript; charset=utf-8"),
         }
         request = urlsplit(self.path)
@@ -117,7 +119,6 @@ class PracticeHandler(BaseHTTPRequestHandler):
                     "/": ("collect.html", "text/html; charset=utf-8"),
                     "/collect.css": ("collect.css", "text/css; charset=utf-8"),
                     "/collect.js": ("collect.js", "text/javascript; charset=utf-8"),
-                    "/pcm.js": ("pcm.js", "text/javascript; charset=utf-8"),
                 }
             )
         if path == "/api/practice":

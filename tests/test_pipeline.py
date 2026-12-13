@@ -378,6 +378,34 @@ class HttpTests(unittest.TestCase):
                     get(asset, mimetypes.guess_type(asset)[0])
         self.assertEqual(page.references.difference(page.ids), set())
 
+    @unittest.skipUnless(shutil.which("node"), "requires Node")
+    def test_microphone_warmup(self):
+        """Exclude startup clipping, keep an early onset and allow the full speaking time."""
+        for rate, block, seconds in ((44100, 2048, 2.5), (48000, 997, 17)):
+            with self.subTest(rate=rate, block=block):
+                audio = np.zeros(int(rate * seconds), dtype=np.float32)
+                audio[: rate // 20] = 1
+                audio[round(rate * 1.9) : 2 * rate] = -0.25
+                audio[2 * rate :] = 0.5
+                result = subprocess.run(
+                    [
+                        "node",
+                        Path(__file__).with_name("recording.cjs"),
+                        str(rate),
+                        str(block),
+                    ],
+                    input=audio.tobytes(),
+                    stdout=subprocess.PIPE,
+                    check=True,
+                )
+                with wave.open(BytesIO(result.stdout)) as wav:
+                    self.assertEqual(wav.getframerate(), rate)
+                    self.assertEqual(wav.getnchannels(), 1)
+                    self.assertEqual(wav.getsampwidth(), 2)
+                    samples = np.frombuffer(wav.readframes(wav.getnframes()), "<i2")
+                expected = audio[round(rate * 1.75) : round(rate * 16.5)]
+                np.testing.assert_array_equal(samples, expected * 32768)
+
     def test_practice_interactions(self):
         """A failed take must leave the selected target visible and ready to retry."""
         if (
