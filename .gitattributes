@@ -3,3 +3,6 @@ models/**/*.npz filter=lfs diff=lfs merge=lfs -text
 models/**/*.npy filter=lfs diff=lfs merge=lfs -text
 models/**/*.pt filter=lfs diff=lfs merge=lfs -text
 models/context/spelling.json.gz filter=lfs diff=lfs merge=lfs -text
+models/mecari/*.bin.xz filter=lfs diff=lfs merge=lfs -text
+models/mecari/*.wasm filter=lfs diff=lfs merge=lfs -text
+models/mecari/mecari_wasm_wrapper.js -text -diff

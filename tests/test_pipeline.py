@@ -30,7 +30,8 @@ from pitch_accent.analysis import aligned_pitches
 from pitch_accent.collection import Collection
 from pitch_accent.ctc import kana_spans, viterbi
 from pitch_accent.evaluate import validate_labels
-from pitch_accent.guide import MORA_SECONDS
+from pitch_accent.guide import MORA_SECONDS, pitch_plan
+from pitch_accent.mecari import engine as mecari
 from pitch_accent.reference import EXAMPLE, split_mora
 from pitch_accent.words import accent_pattern, has_frontend
 
@@ -566,6 +567,72 @@ class HttpTests(unittest.TestCase):
             self.assertEqual(plan["target"], "".join(patterns))
             self.assertEqual([p["offset"] for p in plan["phrases"]], [0, 3])
             self.assertEqual([p["text"] for p in plan["phrases"]], words)
+
+    @unittest.skipUnless(
+        mecari.available and SAMPLE.is_file(),
+        "requires local Mecari, Node and the sample",
+    )
+    def test_sentence_guide_consistency(self):
+        """Preview, tones and scoring must share the selected sentence plan."""
+        query = urlencode({"prompt": EXAMPLE})
+        status, _, body = self.request("GET", "/api/preview?" + query)
+        self.assertEqual(status, 200, body)
+        plan = json.loads(body)
+        self.assertEqual(plan["target_source"], "Mecari estimate")
+        self.assertEqual(
+            "".join(p["text"] for p in plan["phrases"]), EXAMPLE.rstrip("？")
+        )
+        status, _, wav = self.request("GET", "/api/guide?" + query)
+        self.assertEqual(status, 200, wav[:100])
+        with wave.open(BytesIO(wav)) as audio:
+            frames = len(plan["mora"]) * round(audio.getframerate() * MORA_SECONDS)
+            frames += (len(plan["phrases"]) - 1) * round(audio.getframerate() * 0.12)
+            self.assertEqual(audio.getnframes(), frames)
+        status, _, body = self.request(
+            "POST", "/api/analyze?" + query, SAMPLE.read_bytes()
+        )
+        self.assertEqual(status, 200, body)
+        result = json.loads(body)
+        for field in ("target", "target_source", "phrases"):
+            self.assertEqual(result[field], plan[field])
+        self.assertEqual(result["reading"], "".join(plan["mora"]))
+        breaks = {p["offset"] for p in plan["phrases"]}
+        self.assertFalse(
+            any(pair["index"] + 1 in breaks for pair in result["feedback"])
+        )
+
+    @unittest.skipUnless(
+        mecari.available and has_frontend(), "requires both sentence predictors"
+    )
+    def test_deck_reading_takes_precedence_over_automatic_prediction(self):
+        """The chair prompt uses おりて. A different reading cannot supply the target."""
+        from pitch_accent.mecari import mecari_phrases
+
+        prompt = "椅子から下りてください"
+        reading = "いすからおりてください"
+        result = pitch_plan(prompt=prompt, reading=reading)
+        self.assertEqual("".join(result["mora"]), reading)
+        primary = "".join(k for _, group, _ in mecari_phrases(prompt) for k in group)
+        if primary == "いすからくだりてください":
+            self.assertEqual(result["target_source"], "Open JTalk estimate")
+        with self.assertRaisesRegex(ValueError, "No matching pitch target"):
+            pitch_plan(prompt=prompt, reading="ねこが")
+        manual = pitch_plan(prompt=prompt, reading="ねこが", target="HLL")
+        self.assertEqual(manual["target_source"], "Practice target")
+        self.assertEqual(manual["target"], "HLL")
+
+    @unittest.skipUnless(
+        mecari.available and importlib.util.find_spec("unidic_lite"),
+        "requires Mecari and UniDic",
+    )
+    def test_unique_word_targets_keep_dictionary_priority(self):
+        """Adding contextual prediction must preserve the noun + が contrasts."""
+        from unidic_lite import DICDIR
+
+        for text, expected in [("箸が", "HLL"), ("橋が", "LHL"), ("端が", "LHH")]:
+            plan = pitch_plan(prompt=text, dictionary_dir=DICDIR)
+            self.assertEqual(plan["target_source"], "UniDic target")
+            self.assertEqual(plan["target"], expected)
 
     def test_guide_playback_uses_the_target_shape_before_a_recording(self):
         """Homophone drills produce rising and falling WAV cues on the same reading."""

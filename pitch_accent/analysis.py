@@ -2,6 +2,7 @@
 
 from math import log2
 from pathlib import Path
+from shutil import which
 
 import numpy as np
 
@@ -17,8 +18,9 @@ from .acoustics import (
 from .ctc import VOWEL_STRETCH, recognize
 from .local_model import recognize_mora
 from .prosody import estimate_accent
-from .reference import prompt_reading, split_mora
+from .reference import prompt_reading, split_mora, tokenize_mora
 from .words import accent_phrases, unidic_prompt
+from .mecari import mecari_phrases
 from .coaching import PAUSE, equivalent, pace, pronunciation
 from .zipa import recognize_zipa
 from .zipa_mora import recognize_practice
@@ -97,25 +99,48 @@ def observed_drop(pitches):
     return {"state": "no_internal_fall"}
 
 
+def compatible_reading(mora, expected):
+    return len(mora) == len(expected) and all(
+        equivalent(x, y, mora[i - 1] if i else None)
+        for i, (x, y) in enumerate(zip(mora, expected, strict=True))
+    )
+
+
+def sentence_reading(text, dictionary_reading):
+    primary = [k for _, group, _ in mecari_phrases(text) for k in group]
+    other = [k for _, group, _ in accent_phrases(text) for k in group]
+    if not other:
+        reading = dictionary_reading
+        if reading is None and (not primary or which("mecab")):
+            reading = prompt_reading(text)
+        if not primary:
+            return reading
+        if reading:
+            try:
+                other = tokenize_mora(reading)
+            except ValueError:
+                # A dictionary can leave digits or a foreign name unconverted.
+                return "".join(primary)
+    # Keep the acoustic model's spelling of equivalent long vowels (いい / いー).
+    if primary and not compatible_reading(other, primary):
+        return "".join(primary)
+    return "".join(other)
+
+
 def resolve_prompt(prompt, reading, target, dictionary_dir):
     dictionary_reading, options, dictionary_particle = None, [], False
+    prompt = prompt.strip()
     reading = reading.strip()
     target = "".join(target.upper().split())
-    if dictionary_dir and prompt.strip() and (not reading or not target):
+    if dictionary_dir and prompt and (not reading or not target):
         dictionary_reading, options, dictionary_particle = unidic_prompt(
             prompt, dictionary_dir
         )
-    if not reading and prompt.strip():
-        if not options and not target:
-            phrases = accent_phrases(prompt)
-            if phrases:
-                dictionary_reading = "".join(
-                    k for _, group, _ in phrases for k in group
-                )
+    if not reading and prompt:
         reading = (
             dictionary_reading
-            if dictionary_reading is not None
-            else prompt_reading(prompt)
+            if options
+            else sentence_reading(prompt, dictionary_reading)
         )
     return reading or None, target, dictionary_reading, options, dictionary_particle
 
@@ -132,17 +157,10 @@ def resolve_target(target, mora, dictionary_reading, options):
     return target, source, options
 
 
-def targets(text, mora, target, dictionary_reading, options):
-    target, source, options = resolve_target(target, mora, dictionary_reading, options)
-    if target or not text:
-        return target, source, options, []
-    plan = accent_phrases(text)
+def matching_phrases(plan, mora):
     expected = [k for _, group, _ in plan for k in group]
-    if len(mora) != len(expected) or not all(
-        equivalent(x, y, mora[i - 1] if i else None)
-        for i, (x, y) in enumerate(zip(mora, expected, strict=True))
-    ):
-        return "", None, options, []
+    if not compatible_reading(mora, expected):
+        return []
     phrases = []
     offset = 0
     for surface, group, pattern in plan:
@@ -150,10 +168,38 @@ def targets(text, mora, target, dictionary_reading, options):
             dict(text=surface, offset=offset, count=len(group), pattern=pattern)
         )
         offset += len(group)
-    pattern = "".join(p["pattern"] for p in phrases)
-    if options and pattern not in options:
-        return "", None, options, []
-    return pattern, "Open JTalk estimate", options, phrases
+    return phrases
+
+
+def targets(text, mora, target, dictionary_reading, options):
+    target, source, options = resolve_target(target, mora, dictionary_reading, options)
+    if target or not text:
+        return target, source, options, []
+    text = text.strip()
+    primary = matching_phrases(mecari_phrases(text), mora)
+    other = accent_phrases(text)
+    fallback = matching_phrases(other, mora)
+    for source, phrases in (
+        ("Mecari estimate", primary),
+        ("Open JTalk estimate", fallback),
+    ):
+        if not phrases:
+            continue
+        pattern = "".join(p["pattern"] for p in phrases)
+        if options and pattern not in options:
+            continue
+        if phrases is primary and other:
+            # A shared H/L substring alone is not agreement if a phrase break moved.
+            checks = {p["offset"]: p["pattern"] for p in fallback}
+            for phrase in phrases:
+                if not fallback:
+                    phrase["open_jtalk"] = "reading differs"
+                elif checks.get(phrase["offset"]) == phrase["pattern"]:
+                    phrase["open_jtalk"] = "agrees"
+                else:
+                    phrase["open_jtalk"] = "differs"
+        return pattern, source, options, phrases
+    return "", None, options, []
 
 
 def _lengthens(kana, following):
@@ -330,6 +376,10 @@ def analyze_audio(
                 "The take is very long for this reading. Record just the prompt."
             )
 
+    if not prompt.strip() and transcript and dictionary_dir and not target:
+        dictionary_reading, options, dictionary_particle = unidic_prompt(
+            transcript, dictionary_dir
+        )
     target, source, options, phrases = targets(
         prompt.strip() or transcript, mora, target, dictionary_reading, options
     )

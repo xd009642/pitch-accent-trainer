@@ -26,8 +26,13 @@ The targets above were extracted with real UniDic 2.1.2 and cross-checked agains
 
 ## Sentence targets
 
-The practice environment uses [pyopenjtalk-plus](https://pypi.org/project/pyopenjtalk-plus/) to group words and particles into accent phrases and predict each phrase’s accent position. It uses the supplied prompt or, if blank, the ReazonSpeech transcript. A manually entered pattern takes priority, followed by a unique compatible UniDic target. When UniDic gives several patterns, Open JTalk can select one of those contours. The other options remain available.
+The preview, pitch tones and recording analysis use the same selection rules. The prompt supplies the text. For an unprompted take, the ReazonSpeech transcript can supply it after recognition.
 
-The app checks the phrase readings against the aligned mora, allowing equivalent spellings such as long vowel marks. A mismatch leaves the sentence without an automatic target. Check names, homophones and unusual readings. Pitch comparisons skip phrase boundaries, long pauses and recognized contractions. The guide plays the estimated pattern at a steady tempo without modeling sentence intonation.
+1. A manually entered H/L pattern wins. The user’s reading controls alignment.
+2. A unique compatible UniDic word or noun + が target takes precedence over sentence predictions. When UniDic lists several compatible patterns, automatic selection is restricted to those patterns.
+3. [Mecari](https://github.com/google/mecari) supplies the spoken reading, accent phrases and pitch drops for sentences. Long vowels can have equivalent spellings, such as いい and いー. When the existing reading is equivalent, the app preserves the spelling used for alignment.
+4. [Open JTalk](https://pypi.org/project/pyopenjtalk-plus/) supplies a fallback when Mecari is unavailable or disagrees with an explicit reading. If neither prediction fits the aligned mora, check the kana or enter a pattern manually.
 
-On 424 JSUT clips the frontend produced 424 plans, of which 368 agreed with the reference reading. Of 1,617 phrases with matching boundaries, 1,401 agreed on H/L. Only 77 of the 368 matched throughout. These are comparisons with corpus labels, so treat the proposed phrasing and melody as editable estimates.
+The label above the guide identifies the predictor. For a Mecari guide the app checks Open JTalk's reading and compares patterns on identical phrase spans. A changed break counts as a difference even when all H/L labels match. An incompatible reading prompts a kana check. If Open JTalk has no estimate, the app omits this comparison. The check has no weight in the pronunciation score.
+
+Pitch comparisons skip phrase boundaries, long pauses and recognized contractions. The guide plays the estimated pattern at a steady tempo without modeling sentence intonation. See [the paired benchmark](mecari.md) for evaluation against JSUT labels and recorded speech.

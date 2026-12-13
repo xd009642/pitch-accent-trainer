@@ -86,9 +86,14 @@ function drawPreview(plan) {
       svgNode(svg, "text", { ...attrs, y: 94, class: "kana", lang: "ja" }, k);
     });
   }
+  const checks = groups.map(group => group.open_jtalk);
+  let check = "";
+  if (checks.includes("reading differs")) check = " Open JTalk suggests a different reading. Check the kana.";
+  else if (checks.includes("differs")) check = " Open JTalk suggests different pitch or phrasing.";
+  else if (checks.includes("agrees")) check = " Open JTalk agrees with this estimate.";
   ui["preview-note"].textContent = "H is high, L is low. Each dot marks one mora." +
     (groups.length > 1 ? " Start each phrase on its own pitch." : "") +
-    (plan.mora.includes("っ") ? " Keep the beat for っ silent." : "");
+    (plan.mora.includes("っ") ? " Keep the beat for っ silent." : "") + check;
 }
 
 function updatePreview({ composing = false, delay = 0 } = {}) {
@@ -267,6 +272,8 @@ function renderCoaching(data, usable) {
     const detail = document.createElement("small");
     detail.textContent = compared.length ?
       `${compared.filter(pair => pair.match).length}/${compared.length} moves match` : "Target only";
+    if (phrase.open_jtalk === "differs") detail.textContent += " · Estimates differ";
+    if (phrase.open_jtalk === "reading differs") detail.textContent += " · Check reading";
     card.append(label, pattern, detail);
     ui.phrases.append(card);
   }
@@ -684,10 +691,9 @@ async function initialize() {
       index = (index + 1) % remaining.length;
     }
     const [sentence] = remaining.splice(index, 1);
-    // Recompute contextual phrase breaks when the sentence frontend is installed.
+    // Keep the reviewed reading even if the predictor chose another homograph.
     const { word, reading, target } = sentence;
-    choose({ word, reading: config.sentences ? "" : reading,
-      target: config.sentences ? "" : target, particle: false });
+    choose({ word, reading, target: config.sentences ? "" : target, particle: false });
   });
   ui.sample.hidden = !config.sample;
   ui.sample.addEventListener("click", async () => {

@@ -21,6 +21,7 @@ from .reazon import GRAPHS, REAZON_DIR, load_transducer
 from .reference import EXAMPLE
 from .zipa_mora import practice_model
 from .words import has_frontend
+from .mecari import engine as mecari
 
 PRACTICE_SENTENCES = Path("models/asr/jlab/practice.json")
 MAX_BYTES = 8 * 1024 * 1024
@@ -136,7 +137,7 @@ class PracticeHandler(BaseHTTPRequestHandler):
                     or self.zipa_dir is not None
                     or self.mora_model is not None,
                     "dictionary": self.dictionary_dir is not None,
-                    "sentences": has_frontend(),
+                    "sentences": mecari.available or has_frontend(),
                 },
             )
         elif path in ("/api/guide", "/api/preview"):
@@ -436,6 +437,9 @@ def main():
                     webbrowser.open(url)
                 server.serve_forever()
         else:
+            if mecari.available:
+                # Load once before the first keystroke in the prompt box.
+                mecari.predict("準備です。")
             demo = args.sample.read_bytes() if args.sample.is_file() else None
             handler = partial(
                 PracticeHandler,

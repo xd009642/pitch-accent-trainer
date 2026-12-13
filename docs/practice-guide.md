@@ -1,6 +1,6 @@
 # Listening to a target
 
-Type a sentence in **Japanese text** to see **Target pitch** before recording. Each curve shows one accent phrase, with the kana under each high (H) or low (L) point. Try 雨が、飴が。 to see how the same reading changes with the kanji. Sentence curves are dictionary estimates. Editing the reading or target updates both the preview and the tones.
+Type a sentence in **Japanese text** to see **Target pitch** before recording. Each curve shows one accent phrase, with the kana under each high (H) or low (L) point. Try 雨が、飴が。 to see how the same reading changes with the kanji. The label above the curves shows the source. For sentences, Mecari estimates the pitch and Open JTalk checks the reading and phrasing. When they differ, check the kana first. More than one phrasing can sound natural. Editing the reading or target updates both the preview and the tones.
 
 Select a drill and choose **Hear pitch tones** before you record. Start with 雨が and 飴が. Both have the reading あめが, so the different melodies illustrate how the first two mora carry the accent contrast.
 

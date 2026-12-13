@@ -1,0 +1,12 @@
+Mecari Japanese pronunciation and pitch-accent predictor
+https://github.com/google/mecari
+Upstream release models-20261212, Apache License 2.0
+https://github.com/google/mecari/releases/tag/models-20261212
+
+The following files are unmodified copies from the official web demo.
+https://google.github.io/mecari/models/mecari_prons_pitch.bin.xz
+https://google.github.io/mecari/mecari_wasm_wrapper.js
+https://google.github.io/mecari/mecari_wasm_wrapper.wasm
+
+See LICENSE-APACHE-2.0 and LICENSE-ICU. The upstream build and its dependencies
+are documented at https://github.com/google/mecari/blob/main/MODULE.bazel

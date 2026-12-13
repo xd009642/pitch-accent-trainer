@@ -20,4 +20,4 @@ train = ["torch>=2.2,<3"]
 include = ["pitch_accent"]
 
 [tool.setuptools.package-data]
-pitch_accent = ["static/*.html", "static/*.css", "static/*.js", "static/*.woff2"]
+pitch_accent = ["*.cjs", "static/*.html", "static/*.css", "static/*.js", "static/*.woff2"]

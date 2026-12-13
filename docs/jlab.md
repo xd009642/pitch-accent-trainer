@@ -1,6 +1,6 @@
 # Local JLAB practice and dialogue screening
 
-Choose **Random** beside **Practice prompt** to draw a sentence and see its pitch estimate. A page session shuffles through 120 sentences before repeating. The button appears when `models/asr/jlab/practice.json` exists. With Open JTalk installed the preview computes phrase breaks from the text. Without it the app uses the saved reading and H/L sequence.
+Choose **Random** beside **Practice prompt** to draw a sentence and see its pitch estimate. A page session shuffles through 120 sentences before repeating. The button appears when `models/asr/jlab/practice.json` exists. The preview keeps the saved reading and recomputes phrase breaks with Mecari or Open JTalk. This matters for ambiguous readings such as 下りて in 椅子から下りてください. With neither predictor installed, the app uses the saved H/L sequence.
 
 ## Selection
 

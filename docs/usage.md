@@ -2,7 +2,7 @@
 
 ## Run from a fresh clone
 
-Install Git LFS, Python 3.11 or newer, FFmpeg and MeCab with UTF-8 IPADIC. Python 3.13 was tested on Linux. The template aligner also requires eSpeak NG and its Japanese voice data. Run the following in a shell with those programs on the path.
+Install Git LFS, Python 3.11 or newer, Node.js 22 for Mecari, FFmpeg and MeCab with UTF-8 IPADIC. Python 3.13 was tested on Linux. The template aligner also requires eSpeak NG and its Japanese voice data. Run the following in a shell with those programs on the path.
 
 ```sh
 git lfs install
@@ -15,7 +15,7 @@ python -m pip install '.[practice]'
 python -m pitch_accent serve
 ```
 
-Run the server from the repository root so it can find `models/context/` and `models/reazon-k2/`. Recognition and pitch analysis run locally on the CPU. The optional `japanese.wav` sample, JLAB practice pool and previous microphone takes are local files. You can practice using the built-in drills, type a sentence or leave the prompt blank for recognition.
+Run the server from the repository root so it can find `models/context/`, `models/reazon-k2/` and `models/mecari/`. Recognition and pitch analysis run locally on the CPU. The server loads Mecari once through Node.js. No npm install is needed. If Node.js or the Mecari files are missing, the practice environment uses Open JTalk for sentence guides. Run `git lfs pull` after updating an older checkout and restart the server. The optional `japanese.wav` sample, JLAB practice pool and previous microphone takes are local files. You can practice using the built-in drills, type a sentence or leave the prompt blank for recognition.
 
 Open [the practice page](http://127.0.0.1:8765). Select a drill or enter any Japanese word or short phrase, select **Record**, speak, then select **Stop recording**. **Upload audio** accepts an existing clip. If `japanese.wav` is present, **Try sample recording** loads it with its prompt. The page uses loopback HTTP for microphone access. A recording can be up to 15 seconds or 8 MiB.
 
