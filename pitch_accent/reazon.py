@@ -12,10 +12,20 @@ import numpy as np
 
 from .acoustics import decode, trim
 from .evaluate import edit_distance
+from .local_model import mora_ids
+from .long_vowels import spell
 from .prepare_asr import pronunciation
 from .reference import tokenize_mora
+from .words import noun_readings
 from .zipa_features import cpu_session, fbank
-from .zipa_mora import practice_model, recognize, score, speech_frames
+from .zipa_mora import (
+    acoustics,
+    decode_heads,
+    practice_model,
+    score,
+    sequence_scores,
+    speech_frames,
+)
 
 REAZON_DIR = Path("models/reazon-k2")
 GRAPHS = tuple(
@@ -132,6 +142,39 @@ def rerank(hypotheses, zipa):
     return best, False
 
 
+def disambiguate(text, default, logits, tokens, dictionary_dir=None):
+    """Resolve a winning spelling without using the practice prompt or changing text."""
+    if dictionary_dir is None:
+        try:
+            from unidic_lite import DICDIR
+        except ImportError:
+            return default
+        dictionary_dir = DICDIR
+    readings = noun_readings(text, dictionary_dir)
+    if default not in readings or len(readings) < 2:
+        return default
+    names = []
+    candidates = []
+    for reading in readings:
+        mora = tokenize_mora(reading)
+        if all(k in tokens for k in mora):
+            names.append(reading)
+            candidates.append(mora_ids(mora, tokens))
+    if default not in names or len(names) < 2:
+        return default
+    scores = sequence_scores(logits, candidates)
+    if not np.isfinite(scores[names.index(default)]):
+        return default
+    runner_up, winner = scores.argsort()[-2:]
+    # Shorter readings can win on clipped vowels alone. Require a clear
+    # lead over every other pronunciation, including the original one.
+    if scores[winner] > scores[runner_up] + 8 and np.any(
+        logits[:, candidates[winner]] > logits[:, :1]
+    ):
+        return names[winner]
+    return default
+
+
 @lru_cache(maxsize=1)
 def spelling_table(directory):
     with gzip.open(directory / "spelling.json.gz", "rt", encoding="utf-8") as stream:
@@ -142,14 +185,10 @@ def recognize_audio(model, audio, directory):
     """Run the two recognizers independently, without a baseline file or prompt."""
     speech, _ = trim(audio)
     session, primary, secondary, lm = practice_model(directory)
-    zipa = recognize(
-        speech_frames(session, audio, speech),
-        primary,
-        lm=lm,
-        spelling=spelling_table(directory),
-        secondary=secondary,
-    )
-    return combine(model, audio, zipa)
+    frames = speech_frames(session, audio, speech)
+    scores = acoustics(frames, primary)
+    acoustic = decode_heads(frames, scores, lm, secondary)
+    return combine(model, audio, spell(acoustic, spelling_table(directory)), scores)
 
 
 @lru_cache(maxsize=1)
@@ -162,7 +201,7 @@ def load_transducer(directory):
         ) from exc
 
 
-def combine(model, audio, zipa):
+def combine(model, audio, zipa, scores, dictionary_dir=None):
     guesses = model.hypotheses(model.encode(audio), 4)
     kana, fallback = rerank(guesses, zipa)
     # Only attach a lexical pitch target to a spelling of the winning reading.
@@ -171,6 +210,9 @@ def combine(model, audio, zipa):
         if fallback
         else next(text for text, _ in guesses if _candidate_reading(text) == kana)
     )
+    if transcript:
+        logits, tokens, _ = scores
+        kana = disambiguate(transcript, kana, logits, tokens, dictionary_dir)
     return dict(
         top_transcript=guesses[0][0],
         transcript=transcript,

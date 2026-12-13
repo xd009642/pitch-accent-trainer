@@ -49,3 +49,43 @@ The following results use beam decoding and count insertions, deletions and subs
 | Isolated 今日, combined recognizer | 3 | 6 | 2 | 2 |
 
 Of 395 Common Voice test clips with two to four reference mora, three failed speech detection. Both combined systems matched 291 whole clips exactly. The paired ZIPA exact count fell from 174 to 164, despite the lower edit count. The large crop improvement did not transfer reliably to the app. The [short-utterance specialist study](short-specialist.md) tests variable recording margins, simulated microphones and pause-separated speech, including whole-clip accuracy and sentence performance.
+
+## Common Voice 7 Japanese single words
+
+The local [Single Word Target Segment](https://mozilladatacollective.com/datasets/cmkzhp64p00wlno07elrmt20y) is under `~/data/audio/cv7-singleword/ja/`. It contains 644 MP3s. The three supplied splits partition the 592 validated clips (21.92 minutes) across 70 distinct contributor IDs. No contributor crosses a split. Exclude the 34 invalidated and 18 other clips. Twelve test clips appear byte-for-byte in both earlier Japanese Common Voice test sets. All splits here are for evaluation.
+
+Local manifests and results are under `models/asr/cv7-singleword/`. The manifests reference the original files. Keep the audio and per-clip records private. The TSV sentence is already a kana prompt, including し, しち and く for four, seven and nine. Preserve it directly. The recordings have no verified mora boundaries or pitch labels.
+
+| Split | Contributors | Clips | Recognized reading matches | Passed alignment | Pitch on at least one mora | Pitch on every mora |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Train | 17 | 204 | 156 | 190 | 189 | 157 |
+| Dev | 17 | 192 | 140 | 181 | 180 | 167 |
+| Test | 36 | 196 | 152 | 179 | 175 | 145 |
+| All | 70 | 592 | 448 | 550 | 544 | 469 |
+
+The paired ZIPA and ReazonSpeech recognizer receives no prompt for decoding. Literal matches total 402. The additional 46 all differ only by いーえ versus いいえ, which the app treats as compatible. One clip failed speech detection. Six passed alignment but lacked usable pitch. For 125 takes the free reading differed from the prompt and forced alignment still gave usable pitch. Across all 1,033 reference mora, 892 had reportable F0. These are coverage measurements. A high pitch count cannot establish correct timing or accent, and a devoiced vowel may legitimately lack F0.
+
+### Diagnostic comparisons
+
+- **Kanji readings.** Only five of 48 しち prompts matched in free recognition. In 28 cases the winning text was 七 and the dictionary chose なな. Scoring both readings acoustically favored しち in all 28. For the two 九 results, the comparison favored く once and きゅー once. Together these changes would give 477 compatible matches. The corpus lacks the reverse controls なな and きゅー. Check those before changing free recognition.
+- **Long vowels.** Forcing the literal いいえ gave pitch on every mora for 41 of 52 takes. The practice dictionary's いーえ gave 48. The first い scored below 50 on 47 of 51 graded takes with the literal reading and two of 52 with the dictionary reading. Changing れい to れー reduced complete contours from 44 to 35 of 50. With れい, 35 of 46 graded れ scored below 50. A low score alone is weak evidence of a learner's difficulty with Japanese R sounds.
+- **Wrong prompts.** Trying all 11 other readings on each of the 591 detected clips gave 139 accepted pairings out of 6,501 before pitch checks. Of those, 47 had at least one uncertain timing. The most common confusions were し paired with しち (25), しち with いち (21), and はち with はい (17).
+- **Known vocabulary.** Ranking the 12 readings by CTC likelihood picked the listed prompt on 573 of 591 detected clips. As an exploratory second check, rejecting a passing prompt more than two natural log units behind the best of the 12 retained all 550 correct-prompt alignments and reduced accepted alternatives to 27. On the test split alone the counts were 179 retained and nine alternatives accepted out of 60 previously accepted. This threshold comes from inspecting this corpus. The app accepts arbitrary text and does not use this restriction.
+
+### Resolving ambiguous readings
+
+With UniDic installed, the combined recognizer now checks the winning spelling after pooling homophones and choosing the transcript. For a single kanji noun, optionally followed by が, it compares whole readings from the same UniDic word and part of speech. For 四, 七 and 九 (including digit spellings), only ordinary standalone readings compete. The robust head already supplies the logits. A switch requires a finite default alignment, evidence above blank for the alternative and a lead of more than eight natural log units over the runner-up. Supplied readings still determine practice timing. The pitch guide uses the accent entry for the selected reading.
+
+Replaying the manifests with `reazon.recognize_audio` raised compatible matches from the baseline above to 168/204 train, 147/192 dev and 161/196 test, or 476/592 overall. The same clip failed speech detection. All 28 changes were 七 from なな to しち, bringing しち to 33/48. All 28 received the LH target in free practice. No transcript changed. The two 九 comparisons were too close to switch.
+
+The margin was chosen after inspecting these data. As reverse controls, score the same spelling against cuts of the corresponding mora sequence from the JSUT manifest, padded by 150 ms of silence at each end, and the matching JVS short-word crops. All 23 なな, 171 きゅー, 31 よん and 221 きょー controls retained their readings. A きゅー cut favored く by as much as 6.36 log units. These are acoustic checks, often on training material or fragments of longer words. They cannot establish performance on independent, isolated digits. Forcing the spelling 明日 in this check changed three of 19 labeled あした cuts to あす. None of those three had 明日 as the actual winning transcript.
+
+### Repeating the checks
+
+Use the revision recorded in `summary.json`. Read the three TSVs by filename, confirm they match `validated.tsv`, and compare MP3 SHA-256 values with `models/asr/cv8-audit.jsonl` and `models/asr/cv25-audit.jsonl`. For each clip, call `analysis.analyze_audio` with the decoded recording, the literal kana in `reading`, `models/context` and `models/reazon-k2`. Count pronunciation and pitch only on results without warnings. On a pitch failure retain the independent reading and alignment decision from `zipa_mora.recognize_practice`. For the long-vowel check, change only the reading.
+
+For contrastive checks, reuse the robust head's logits from the original padded take. Use `zipa_mora.prompt_alignment` on each candidate with the regular extra frame offsets for short speech. Compare `sequence_scores` for the 12 readings without a word prior. For the kanji diagnostic, use only readings of the winning character. The local `results.jsonl` stores alternative prompts that passed, per-reading gaps from the best candidate and the separate vowel and kanji checks. The following command reruns the stock prompted evaluator on test audio. It uses ZIPA alone and reports raw timing and pitch counts, including warned takes, so its summary uses different denominators from the table.
+
+```sh
+models/context/runtime/bin/python -m pitch_accent.evaluate models/asr/cv7-singleword/test.jsonl --mora-model models/context
+```

@@ -134,7 +134,7 @@ def resolve_prompt(prompt, reading, target, dictionary_dir):
     target = "".join(target.upper().split())
     if dictionary_dir and prompt and (not reading or not target):
         dictionary_reading, options, dictionary_particle = unidic_prompt(
-            prompt, dictionary_dir
+            prompt, dictionary_dir, reading=reading
         )
     if not reading and prompt:
         reading = (
@@ -338,7 +338,7 @@ def analyze_audio(
     elif mora_model and Path(mora_model).is_dir():
         directory = Path(mora_model).resolve()
         mora, spans, heard, alignment_warning, trace = recognize_practice(
-            audio, reading, directory, reazon_dir
+            audio, reading, directory, reazon_dir, dictionary_dir=dictionary_dir
         )
         transcript = trace.transcript
         acoustic = trace.acoustic_reading
@@ -383,7 +383,7 @@ def analyze_audio(
 
     if not prompted and transcript and dictionary_dir and not target:
         dictionary_reading, options, dictionary_particle = unidic_prompt(
-            transcript, dictionary_dir
+            transcript, dictionary_dir, reading="".join(mora)
         )
     target, source, options, phrases = targets(
         prompt.strip() if prompted else transcript,

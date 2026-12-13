@@ -12,7 +12,7 @@ let recorder = null;
 let acquiringMicrophone = false;
 let busy = false;
 let drills = [];
-let inferredPrompt = "";
+let inferredPrompt = null;
 let previewTimer;
 let previewVersion = 0;
 
@@ -50,7 +50,9 @@ function drawLines(svg, values, x, y, attrs, breaks = new Set()) {
 
 function guideParams() {
   return new URLSearchParams({
-    prompt: ui.prompt.value || inferredPrompt, reading: ui.reading.value, target: ui.target.value,
+    prompt: ui.prompt.value || inferredPrompt?.text || "",
+    reading: ui.reading.value || inferredPrompt?.reading || "",
+    target: ui.target.value,
   });
 }
 
@@ -311,7 +313,8 @@ function soundDescription(item) {
 }
 
 function render(data) {
-  inferredPrompt = !data.prompted && data.target ? data.transcript || "" : "";
+  inferredPrompt = !data.prompted && data.target && data.transcript
+    ? { text: data.transcript, reading: data.reading } : null;
   ui.result.hidden = false;
   ui["result-title"].textContent = "Your pitch";
   ui.method.textContent = data.accent?.model ? `${data.method} · ${data.accent.model}` : data.method;
@@ -517,7 +520,7 @@ function useTake(blob, id = null) {
 }
 
 function choose(drill) {
-  inferredPrompt = "";
+  inferredPrompt = null;
   ui["guide-audio"].pause();
   ui.prompt.value = drill.word;
   ui.reading.value = drill.reading;
@@ -664,7 +667,7 @@ ui.practice.addEventListener("submit", event => {
   analyzeTake();
 });
 ui.prompt.addEventListener("input", () => {
-  inferredPrompt = "";
+  inferredPrompt = null;
   ui.reading.value = "";
   ui.target.value = "";
   ui.particle.checked = false;

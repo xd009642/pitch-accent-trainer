@@ -225,7 +225,9 @@ def prompt_alignment(logits, tokens, mora, offsets):
     return path, values
 
 
-def recognize_practice(audio, reading, directory, reazon_dir=None):
+def recognize_practice(
+    audio, reading, directory, reazon_dir=None, *, dictionary_dir=None
+):
     speech, _ = trim(audio)
     session, primary, secondary, lm = practice_model(directory)
     frames = speech_frames(session, audio, speech)
@@ -243,6 +245,8 @@ def recognize_practice(audio, reading, directory, reazon_dir=None):
             load_transducer(reazon_dir),
             audio,
             spell(acoustic, spelling_table(directory)),
+            scores,
+            dictionary_dir,
         )
         heard = prediction["reading"]
         if not prediction["fallback"]:

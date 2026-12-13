@@ -2,6 +2,7 @@
 
 from functools import lru_cache
 from importlib.metadata import PackageNotFoundError, version
+import re
 from threading import Lock
 
 from .reference import command, split_mora, to_hiragana
@@ -47,7 +48,86 @@ def unidic_sentences(text, dictionary_dir):
         tokens.append((surface, reading or surface, pos, inflection, accent))
 
 
-def unidic_prompt(prompt, dictionary_dir):
+def _patterns(pronunciation, accent, particle):
+    if not accent or not all(value.isdecimal() for value in accent.split(",")):
+        return []
+    count = len(split_mora(pronunciation))
+    length = count + int(particle)
+    return list(
+        dict.fromkeys(
+            accent_pattern(length, int(drop))
+            for drop in accent.split(",")
+            if 0 <= int(drop) <= count
+        )
+    )
+
+
+# UniDic also lists counter stems such as ここの for 九.
+_DIGIT_READINGS = {"四": {"し", "よん"}, "七": {"しち", "なな"}, "九": {"く", "きゅー"}}
+_KANJI_DIGITS = str.maketrans("479４７９", "四七九四七九")
+
+
+@lru_cache(maxsize=512)
+def noun_readings(text, dictionary_dir):
+    """Map standalone noun pronunciations to their own lexical pitch patterns."""
+    match = re.fullmatch(r"([一-龯々]+|[479４７９])(が)?[。！？!?]?", text.strip())
+    if not match:
+        return {}
+    word, suffix = match.groups("")
+    word = word.translate(_KANJI_DIGITS)
+    rows = command(
+        [
+            "mecab",
+            "-r",
+            "/dev/null",
+            "-d",
+            str(dictionary_dir),
+            "-O",
+            "",
+            "-a",
+            "-F",
+            r"%pb\t%m\t%f[0]\t%f[1]\t%f[6]\t%f[17]\t%f[9]\t%f[23]\n",
+            "-U",
+            "",
+            "-E",
+            "",
+        ],
+        word.encode(),
+    )
+    # Only alternatives to a complete best-path noun are eligible. In
+    # particular, never resegment a compound or borrow a proper name.
+    digits = _DIGIT_READINGS.get(word)
+    wanted = "数詞" if digits else "普通名詞"
+    best = False
+    choices = {}
+    for row in rows.decode().splitlines():
+        mark, surface, pos, kind, lemma, kana, pron, accent = row.split("\t")
+        if surface != word or pos != "名詞" or kind != wanted:
+            continue
+        if mark == "*":
+            best = True
+        reading = to_hiragana(pron)
+        # Exclude bound forms such as あま for 雨 (lemma あめ).
+        if lemma != kana or (digits and reading not in digits):
+            continue
+        patterns = _patterns(pron, accent, bool(suffix))
+        if patterns:
+            choices.setdefault(reading + suffix, []).extend(patterns)
+    if not best:
+        return {}
+    return {k: tuple(dict.fromkeys(v)) for k, v in choices.items()}
+
+
+def unidic_prompt(prompt, dictionary_dir, *, reading=""):
+    if reading:
+        selected = "".join(to_hiragana(reading).split())
+        patterns = noun_readings(prompt, dictionary_dir).get(selected)
+        if patterns:
+            return (
+                selected,
+                list(patterns),
+                prompt.strip().rstrip("。！？!?").endswith("が"),
+            )
     tokens = [
         token
         for sentence in unidic_sentences(prompt, dictionary_dir)
@@ -68,22 +148,13 @@ def unidic_prompt(prompt, dictionary_dir):
         inflection and not inflection.startswith("終止形")
     ):
         return reading, [], False
-    if not accent or not all(value.isdecimal() for value in accent.split(",")):
-        return reading, [], False
     # A kana-only spelling can be a homophone, e.g. あめ, whose selected
     # UniDic lexeme would supply an arbitrary target.
     if to_hiragana(word) == word and all(
         "ぁ" <= ch <= "ゖ" or ch == "ー" for ch in word
     ):
         return reading, [], False
-    count = len(split_mora(pronunciation))
-    length = count + int(particle)
-    patterns = dict.fromkeys(
-        accent_pattern(length, int(drop))
-        for drop in accent.split(",")
-        if 0 <= int(drop) <= count
-    )
-    return reading, list(patterns), particle
+    return reading, _patterns(pronunciation, accent, particle), particle
 
 
 @lru_cache(maxsize=1)

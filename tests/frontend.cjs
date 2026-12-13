@@ -71,6 +71,7 @@ async function exercise() {
   // A new prompt (including a kana-only correction) must collapse the previous
   // guess. Even on a mismatch the supplied reading stays visible.
   for (const [index, result] of analyses.entries()) {
+    if (index === 1) get("recognize").click();
     window.render(result);
     const free = index === 1;
     const details = get("recognized").closest("details");
@@ -82,6 +83,14 @@ async function exercise() {
     assert.ok(get("recognized").textContent.includes(result.recognized));
     assert.ok(details.contains(get("correct")));
     assert.ok(details.contains(get("use-transcript")));
+    if (free && result.target) {
+      // Playback must reuse the chosen pronunciation without pre-filling
+      // the next recording or preventing an explicit reading correction.
+      assert.equal(get("reading").value, "");
+      assert.equal(window.guideParams().get("reading"), result.reading);
+      get("reading").value = "なな";
+      assert.equal(window.guideParams().get("reading"), "なな");
+    }
   }
 }
 exercise().finally(() => window.close());

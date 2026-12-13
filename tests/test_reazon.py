@@ -7,7 +7,65 @@ import unittest
 
 import numpy as np
 
-from pitch_accent.reazon import advance, compare, load_transducer, rerank, summarize
+from pitch_accent.guide import pitch_plan
+from pitch_accent.reazon import (
+    advance,
+    compare,
+    disambiguate,
+    load_transducer,
+    rerank,
+    summarize,
+)
+from pitch_accent.reference import tokenize_mora
+
+
+@unittest.skipUnless(importlib.util.find_spec("unidic_lite"), "requires UniDic")
+class ReadingTests(unittest.TestCase):
+    def test_guide_uses_the_accent_of_the_selected_reading(self):
+        """UniDic gives 七 accent 1 for なな and 2 for しち. が exposes both drops."""
+        from unidic_lite import DICDIR
+
+        for reading, expected in [("", "HLL"), ("しちが", "LHL"), ("ななが", "HLL")]:
+            plan = pitch_plan(prompt="七が", reading=reading, dictionary_dir=DICDIR)
+            self.assertEqual(plan["target"], expected)
+            self.assertEqual("".join(plan["mora"]), reading or "ななが")
+
+    def test_read_only_the_winning_word(self):
+        """Clear mora can resolve a lexical ambiguity, never supply a different word."""
+        for text, default, spoken, expected in (
+            ("七", "なな", "しち", "しち"),
+            ("七", "なな", "なな", "なな"),
+            ("７が", "ななが", "しちが", "しちが"),
+            ("9", "きゅー", "く", "く"),
+            ("四", "よん", "し", "し"),
+            ("今日。", "きょー", "こんにち", "こんにち"),
+            ("雨が", "あめが", "あまが", "あめが"),
+            ("七時", "ななじ", "しちじ", "ななじ"),
+        ):
+            with self.subTest(text=text, spoken=spoken):
+                units = tokenize_mora(spoken)
+                tokens = ["", *sorted(set(units + tokenize_mora(default)))]
+                path = [0]
+                for unit in units:
+                    path.extend([tokens.index(unit), 0])
+                logits = np.eye(len(tokens))[path] * 15
+                self.assertEqual(disambiguate(text, default, logits, tokens), expected)
+
+    def test_weak_or_impossible_evidence_keeps_the_dictionary_reading(self):
+        """なな requires a blank between copies. Too few frames cannot prove しち."""
+        tokens = ["", "な", "し", "ち"]
+        for frames in (1, 2, 8):
+            logits = np.zeros((frames, len(tokens)))
+            self.assertEqual(disambiguate("七", "なな", logits, tokens), "なな")
+
+    def test_shortening_requires_clear_evidence(self):
+        """A clipped vowel can give く a small lead even on a きゅー recording."""
+        tokens = ["", "きゅ", "ー", "く"]
+        for strength, expected in [(4, "きゅー"), (15, "く")]:
+            logits = np.zeros((5, len(tokens)))
+            logits[::2, 0] = 5
+            logits[1, 3] = strength
+            self.assertEqual(disambiguate("九", "きゅー", logits, tokens), expected)
 
 
 class TransducerTests(unittest.TestCase):
