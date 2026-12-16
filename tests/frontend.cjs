@@ -135,6 +135,25 @@ async function exercise() {
       assert.equal(window.guideParams().get("reading"), "なな");
     }
   }
+  // Two phrases in different registers have the same relative fall. A
+  // sentence-final rise must survive even when its mora median is low.
+  const sentence = {
+    ...success.body, accent: null, target: "HLHL", pitch_reference_hz: 150,
+    phrases: [{offset: 0, count: 2, text: "あめ", pattern: "HL"},
+      {offset: 2, count: 2, text: "あめ", pattern: "HL"}],
+    mora: [220, 180, 110, 90].map((hz, i) => ({
+      kana: "あめあめ"[i], start: i, end: i + 1, hz,
+    })),
+    f0: [[0.1, 220], [0.8, 220], [1.1, 180], [1.8, 180],
+      [2.1, 110], [2.8, 110], [3.1, 90], [3.8, 90], [3.9, 105]],
+  };
+  window.moraDiagram(sentence);
+  const trace = get("diagram").querySelector("[data-pitch-trace]");
+  assert.ok(trace);
+  const points = [...trace.getAttribute("d").matchAll(/([ML])([\d.]+) ([\d.]+)/g)];
+  assert.equal(points.filter(p => p[1] === "M").length, 2);
+  assert.ok(Math.abs(Number(points[0][3]) - Number(points[4][3])) < 1);
+  assert.ok(Number(points.at(-1)[3]) < Number(points.at(-2)[3]));
   await exerciseAutoplay();
 }
 

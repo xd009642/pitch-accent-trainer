@@ -12,7 +12,7 @@ from .acoustics import (
     decode,
     final_voicing_end,
     mora_pitches,
-    pitch_track,
+    pitch_tracks,
     short_vowel_pitches,
 )
 from .ctc import VOWEL_STRETCH, recognize
@@ -21,7 +21,14 @@ from .prosody import estimate_accent
 from .reference import prompt_reading, split_mora, tokenize_mora
 from .words import accent_phrases, unidic_prompt
 from .mecari import mecari_phrases
-from .coaching import PAUSE, equivalent, pace, pronunciation
+from .coaching import (
+    PAUSE,
+    equivalent,
+    length_alias,
+    pace,
+    pronunciation,
+    uncertain_lengths,
+)
 from .zipa import recognize_zipa
 from .zipa_mora import recognize_practice
 
@@ -85,6 +92,119 @@ def compare(target, readings, pitches):
             }
         )
     return comparisons
+
+
+def _glide(first, second):
+    """Measure the continuous run touching both sides of a long vowel cut."""
+    gaps = np.flatnonzero(first == 0)
+    if gaps.size:
+        first = first[gaps[-1] + 1 :]
+    gaps = np.flatnonzero(second == 0)
+    if gaps.size:
+        second = second[: gaps[0]]
+    if min(len(first), len(second)) < 3:
+        return None
+    # Demand an ordered glide, not just two different endpoints on a scoop.
+    start = np.median(first[:3])
+    end = np.median(second[-3:])
+    mid = np.median(np.r_[first[-3:], second[:3]])
+    if min(start, end) <= mid <= max(start, end):
+        return movement(start, end)
+
+
+def _voiced_edges(track):
+    """Robust endpoints, tolerating at most two missed 10 ms frames."""
+    voiced = np.flatnonzero(track > 0)
+    if len(voiced) < 6 or np.any(np.diff(voiced) > 3):
+        return None
+    return np.median(track[voiced[:3]]), np.median(track[voiced[-3:]])
+
+
+def _late_falls(pairs, tracks, pitches):
+    for i, pair in pairs.items():
+        if pair["expected"] != "fall" or pair["match"] is not False:
+            continue
+        high, low = _voiced_edges(tracks[i]), _voiced_edges(tracks[i + 1])
+        if high is None or low is None:
+            continue
+        # The pitch may stay high into the following beat. Require the fall
+        # itself there, with a lower landing than the preceding high.
+        if (
+            movement(high[1], low[0]) == "level"
+            and movement(*low) == "fall"
+            and movement(high[1], low[1]) == "fall"
+            and movement(low[0], pitches[i + 1]) != "rise"
+        ):
+            pair.update(match=True, reason="late_fall")
+            continue
+        following = pairs.get(i + 1)
+        if (
+            following
+            and following["expected"] == "level"
+            and following["heard"] == "fall"
+            and movement(*high) == "rise"
+            and movement(high[1], pitches[i + 1]) == "level"
+            and movement(high[1], pitches[i + 2]) == "fall"
+        ):
+            # A ramp into a plateau with a drop a whole boundary later is
+            # ambiguous. Neither confirm the accent nor count two errors.
+            pair.update(match=None, reason="uncertain_drop")
+            following.update(match=None, reason="uncertain_drop")
+
+
+def _low_tails(pairs, tracks, pitches, target):
+    """Distinguish continuing declination and final intonation from new steps."""
+    for i, pair in pairs.items():
+        if target[i : i + 2] != "LL" or pair["match"] is None:
+            continue
+        if i + 2 == len(tracks):
+            penultimate = _voiced_edges(tracks[i])
+            last = _voiced_edges(tracks[-1])
+            if (
+                last is not None
+                and penultimate is not None
+                and movement(penultimate[1], last[0]) == "level"
+                and 12 * log2(last[1] / last[0]) >= 2 * MOVEMENT_THRESHOLD
+            ):
+                pair.update(match=True, reason="final_rise")
+                continue
+        previous = pairs.get(i - 1)
+        if not previous or pair["heard"] != "fall" or previous["heard"] != "fall":
+            continue
+        low = _voiced_edges(tracks[i])
+        # Low is relative. Require a descent already underway in the
+        # intervening low beat, not a new step from a level plateau.
+        if (
+            low is not None
+            and 12 * log2(low[0] / low[1]) >= MOVEMENT_THRESHOLD / 2
+            and pitches[i + 1] < low[1]
+        ):
+            pair.update(match=True, reason="declination")
+
+
+def pitch_feedback(target, mora, pitches, times, f0, spans, boundaries, excluded):
+    pauses = spans[1:, 0] - spans[:-1, 1] >= PAUSE - 1e-9
+    pairs = {}
+    for i, pair in enumerate(compare(target, mora, pitches)):
+        if i + 1 in boundaries or pauses[i] or i in excluded or i + 1 in excluded:
+            continue
+        pairs[i] = dict(index=i, **pair)
+    edges = np.searchsorted(times, spans - 1e-9)
+    tracks = [f0[left:right] for left, right in edges]
+    for i, pair in pairs.items():
+        if (
+            pair["heard"] == "level"
+            and spans[i, 1] == spans[i + 1, 0]
+            and length_alias(mora[i], mora[i + 1])
+        ):
+            glide = _glide(tracks[i], tracks[i + 1])
+            if glide in ("rise", "fall"):
+                pair.update(
+                    heard=glide, match=glide == pair["expected"], reason="glide"
+                )
+    _late_falls(pairs, tracks, pitches)
+    _low_tails(pairs, tracks, pitches, target)
+    return list(pairs.values())
 
 
 def observed_drop(pitches):
@@ -206,16 +326,66 @@ def _lengthens(kana, following):
     return following == "ー" or following in VOWEL_STRETCH.get(kana[-1], "")
 
 
-def aligned_pitches(times, f0, spans, mora, reduced, boundaries=(), *, audio=None):
+def _split_vowel(times, f0, spans, pair, measured):
+    """Find two disjoint pitch windows in a late sustained vowel."""
+    (start, cut), (_, stop) = spans
+    left = np.searchsorted(times, max(start, cut - (0.06 if measured else 0.03)) - 1e-9)
+    right = np.searchsorted(times, min(stop, cut + 0.02 + 1e-9))
+    onsets = np.flatnonzero(f0[left:right] > 0) + left
+    if measured:
+        # Frication can separate a previous vowel's tail from the sustained
+        # vowel. Leave a measured beat alone without evidence of both runs.
+        if not length_alias(*pair):
+            return None
+        first = np.searchsorted(times, start)
+        onsets = [
+            k
+            for k in onsets
+            if k >= first + 3
+            and not np.any(f0[k - 2 : k])
+            and np.any(f0[first : k - 2])
+        ]
+    if not len(onsets):
+        return None
+    onset = times[onsets[0]]
+    tail = min(stop, final_voicing_end(times, f0, onset))
+    if tail - onset < 0.10:
+        return None
+    middle = (onset + tail) / 2
+    # Both halves are already inside one continuous vowel. Applying the
+    # usual consonant margins again can discard a whole short beat.
+    split, right = np.searchsorted(times, [middle, tail])
+    spans[0, 1] = spans[1, 0] = middle
+    return [float(np.median(f0[onsets[0] : split])), float(np.median(f0[split:right]))]
+
+
+def aligned_pitches(
+    times, f0, spans, mora, reduced, boundaries=(), *, audio=None, primary=None
+):
     """Refine early CTC endpoints only where an actual voiced run supports it."""
+    if primary is None:
+        primary = f0
     pitches = mora_pitches(times, f0, spans, mora)
     for i, kana in enumerate(mora):
-        if pitches[i] is not None or kana == "っ" or i in reduced:
+        if kana == "っ" or i in reduced:
             continue
         start, end = spans[i]
         if end <= start:
             continue
         last = i + 1 == len(mora)
+        if last and pitches[i] is not None:
+            # When the vowel is already measured, require voicing on both
+            # sides of the cut. Do not attach a new onset after a gap.
+            cut = np.searchsorted(times, end)
+            if 0 < cut < len(times) and primary[cut - 1] and primary[cut]:
+                tail = final_voicing_end(times, primary, end)
+                if tail - end >= 0.015:
+                    stop = min(times[-1], tail + times[cut] - times[cut - 1])
+                    pitch = mora_pitches(times, f0, [(start, stop)], [kana])[0]
+                    if pitch is not None:
+                        spans[i, 1] = stop
+                        pitches[i] = pitch
+            continue
         if (
             not last
             and i + 1 not in boundaries
@@ -223,22 +393,21 @@ def aligned_pitches(times, f0, spans, mora, reduced, boundaries=(), *, audio=Non
             and spans[i + 1, 0] == end
             and _lengthens(kana, mora[i + 1])
         ):
-            # A long initial consonant can leave almost the entire sustained
-            # vowel in beat two. Split that run, never reuse the same frames.
-            stop = spans[i + 1, 1]
-            onsets = times[(times >= end - 0.03) & (times < stop) & (f0 > 0)]
-            if onsets.size and onsets[0] <= end + 0.02:
-                onset = onsets[0]
-                tail = min(stop, final_voicing_end(times, f0, onset))
-                if tail - onset >= 0.10:
-                    middle = (onset + tail) / 2
-                    pair = mora_pitches(
-                        times, f0, [(start, middle), (middle, stop)], mora[i : i + 2]
-                    )
-                    if None not in pair:
-                        spans[i, 1] = spans[i + 1, 0] = middle
-                        pitches[i : i + 2] = pair
-                        continue
+            # A recovered edge can fill the short interruption before a
+            # new vowel. Keep that interruption for an already populated cut.
+            measured = pitches[i] is not None
+            pair = _split_vowel(
+                times,
+                primary if measured else f0,
+                spans[i : i + 2],
+                mora[i : i + 2],
+                measured,
+            )
+            if pair:
+                pitches[i : i + 2] = pair
+                continue
+        if pitches[i] is not None:
+            continue
         if last or (mora[i + 1] == "っ" and spans[i + 1, 0] > end):
             extended = final_voicing_end(times, f0, end)
             if not last:
@@ -405,13 +574,13 @@ def analyze_audio(
             "Too few mora have usable timings. Check the reading and record again."
         )
 
-    times, f0 = pitch_track(audio, praat=praat)
+    times, primary, f0 = pitch_tracks(audio, praat=praat)
     boundaries = {p["offset"] for p in phrases}
     excluded = reduced.keys() | uncertain
     # Each backend returns half-open intervals. CTC permits gaps across pauses.
     if mora_model and not alignment_warning:
         pitches = aligned_pitches(
-            times, f0, spans, mora, excluded, boundaries, audio=audio
+            times, f0, spans, mora, excluded, boundaries, audio=audio, primary=primary
         )
         for i in uncertain:
             pitches[i] = None
@@ -455,12 +624,15 @@ def analyze_audio(
                 coaching_note = "No confident accent estimate. Try a clear word with が in one phrase."
     feedback = []
     if target and not alignment_warning and (phrases or single_phrase):
-        for i, pair in enumerate(compare(target, mora, pitches)):
-            if i + 1 in boundaries or pauses[i] or i in excluded or i + 1 in excluded:
-                continue
-            feedback.append(dict(index=i, **pair))
+        feedback = pitch_feedback(
+            target, mora, pitches, times, primary, spans, boundaries, excluded
+        )
     if evidence and not alignment_warning:
         details = pronunciation(mora, pitches, evidence, reduced)
+        for i in uncertain_lengths(
+            mora, evidence, times, primary, spans, boundaries, excluded
+        ):
+            details[i] = dict(score=None, reason="uncertain_length")
         for i in uncertain:
             details[i] = dict(score=None, reason="uncertain_timing")
     else:

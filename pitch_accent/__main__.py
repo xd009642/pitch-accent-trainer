@@ -331,6 +331,10 @@ def print_take(result):
             "level": "Keep your pitch steady",
         }[mismatch["expected"]]
         print(f"{cue} from {mismatch['from']} to {mismatch['to']}.")
+    elif any(pair.get("reason") == "uncertain_drop" for pair in result["feedback"]):
+        print(
+            "Pitch drop detected. Its exact timing is unclear, so those transitions are ungraded."
+        )
     elif measured:
         print("The measurable pitch movements match this target.")
 

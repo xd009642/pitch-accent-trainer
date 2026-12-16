@@ -126,6 +126,40 @@ function updatePreview({ composing = false, delay = 0 } = {}) {
   }, delay);
 }
 
+// Use the same semitone scale across phrases, but center each phrase on its
+// own register. The timeline below keeps absolute Hz and recording time.
+function sentenceTrace(svg, data, x, semitones) {
+  const centers = [];
+  const samples = [];
+  const positions = [];
+  const breaks = new Set();
+  let frame = 0;
+  for (const {offset, count} of data.phrases) {
+    const voiced = semitones.slice(offset, offset + count).filter(value => value !== null);
+    if (!voiced.length) continue;
+    const center = (Math.min(...voiced) + Math.max(...voiced)) / 2;
+    breaks.add(samples.length);
+    for (let i = offset; i < offset + count; i++) {
+      const {start, end, hz} = data.mora[i];
+      centers[i] = center;
+      if (hz === null || (i && start > data.mora[i - 1].end)) breaks.add(samples.length);
+      if (hz === null) continue;
+      while (frame < data.f0.length && data.f0[frame][0] < end) {
+        const [time, pitch] = data.f0[frame++];
+        if (time < start) continue;
+        positions.push(x(i - .5 + (time - start) / (end - start)));
+        samples.push(pitch === null ? null : 12 * Math.log2(pitch / data.pitch_reference_hz) - center);
+      }
+    }
+  }
+  const medians = semitones.map((v, i) => v === null ? null : v - centers[i]);
+  const extent = Math.max(2, ...samples.map(Math.abs), ...medians.map(Math.abs));
+  const y = value => 62 - 36 * value / extent;
+  drawLines(svg, samples, i => positions[i], y,
+    { stroke: ink, "stroke-width": 2, "data-pitch-trace": "" }, breaks);
+  return medians.map(value => value === null ? null : y(value));
+}
+
 function moraDiagram(data) {
   const count = data.mora.length;
   const width = Math.max(350, 40 * count + 36);
@@ -161,13 +195,15 @@ function moraDiagram(data) {
     ? pitches.map((hz, i) => hz === null ? null : data.accent.levels[i])
     : semitones;
   const contourY = data.accent ? levelY : measuredY;
-  drawLines(svg, contour, x, contourY, { stroke: ink, "stroke-width": 3 }, breaks);
+  const sentence = !data.accent && data.phrases.length;
+  const points = sentence ? sentenceTrace(svg, data, x, semitones) : contour.map(contourY);
+  if (!sentence) drawLines(svg, contour, x, contourY, { stroke: ink, "stroke-width": 3 }, breaks);
   data.mora.forEach((item, i) => {
     const value = contour[i];
     const particle = data.particle && i === count - 1;
     if (value !== null) {
       const point = svgNode(svg, "circle", {
-        cx: x(i), cy: contourY(value), r: 5.5, fill: particle ? "var(--surface)" : ink,
+        cx: x(i), cy: points[i], r: 5.5, fill: particle ? "var(--surface)" : ink,
         stroke: ink, "stroke-width": 2,
       });
       svgNode(point, "title", {}, `${item.kana} · ${item.hz} Hz`);
@@ -269,11 +305,16 @@ function renderCoaching(data, usable) {
     label.textContent = phrase.text;
     const pattern = document.createElement("span");
     pattern.textContent = phrase.pattern;
-    const compared = data.feedback.filter(pair => pair.index >= phrase.offset &&
-      pair.index < phrase.offset + phrase.count && pair.match !== null);
+    const moves = data.feedback.filter(pair => pair.index >= phrase.offset &&
+      pair.index < phrase.offset + phrase.count);
+    const compared = moves.filter(pair => pair.match !== null);
     const detail = document.createElement("small");
     detail.textContent = compared.length ?
-      `${compared.filter(pair => pair.match).length}/${compared.length} moves match` : "Target only";
+      `${compared.filter(pair => pair.match).length}/${compared.length} compatible` : "Target only";
+    if (moves.some(pair => pair.reason === "uncertain_drop")) {
+      detail.textContent = (compared.length ? detail.textContent + " · " : "") + "Drop timing unclear";
+    }
+    if (moves.some(pair => pair.reason === "final_rise")) detail.textContent += " · Final rise";
     if (phrase.open_jtalk === "differs") detail.textContent += " · Estimates differ";
     if (phrase.open_jtalk === "reading differs") detail.textContent += " · Check reading";
     card.append(label, pattern, detail);
@@ -297,7 +338,7 @@ function renderCoaching(data, usable) {
   const scoring = usable && data.mora.some(m => m.pronunciation);
   ui["support-title"].hidden = ui["support-note"].hidden = !scoring;
   ui["support-note"].textContent =
-    "Tap to replay. Scores show how strongly the audio supports each mora out of 100. Low scores are worth a listen. A dash means the sound may be reduced, devoiced or hard to locate.";
+    "Tap to replay. Scores show how strongly the audio supports each mora out of 100. Low scores are worth a listen. A dash means the sound may be reduced, devoiced or difficult to score.";
   ui["sound-hint"].textContent = "";
 }
 
@@ -305,6 +346,7 @@ function soundDescription(item) {
   const p = item.pronunciation;
   if (!p) return "";
   if (p.reason === "uncertain_timing") return "Uncertain timing. No individual score or replay.";
+  if (p.reason === "uncertain_length") return "The model suggested っ, but the vowel stayed voiced. Length ungraded.";
   if (p.reason === "reduction") return `Possible contraction · heard as part of ${p.variant}. No individual score.`;
   if (p.reason === "possible_devoicing") return "This vowel may be devoiced in natural speech. No score.";
   let text = `${item.kana} · acoustic support ${p.score}/100.`;
@@ -397,7 +439,8 @@ function render(data) {
   if (!data.prompted && data.transcript) {
     ui["support-note"].textContent += " The model chose the words. Check the transcript before judging the scores.";
   }
-  ui["measured-key"].textContent = data.accent ? "Estimated H/L" : "Your contour";
+  ui["measured-key"].textContent = data.accent ? "Estimated H/L" :
+    data.phrases.length ? "Pitch within each phrase · dots show medians" : "Your contour";
   ui["target-key"].hidden = !data.target;
   ui["target-key"].textContent = data.target_source ?? "Target H/L";
   if (usableTiming) moraDiagram(data);
@@ -413,6 +456,8 @@ function render(data) {
     const cue = expected === "level" ? "Keep your pitch steady" :
       (expected === "rise" ? "Raise your pitch" : "Lower your pitch");
     ui.feedback.textContent = `${cue} from ${from} to ${to}, then record again.`;
+  } else if (data.feedback.some(pair => pair.reason === "uncertain_drop")) {
+    ui.feedback.textContent = "Pitch drop detected. Its exact timing is unclear, so those transitions are ungraded.";
   } else if (measured.length) {
     ui.feedback.textContent = !uncertain.length && measured.length === data.feedback.length ?
       "The pitch movements match this target." : "The measurable pitch movements match this target.";

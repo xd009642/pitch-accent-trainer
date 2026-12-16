@@ -24,7 +24,24 @@ def prefix_paths(logits, ids):
     return blank, label
 
 
-def alternatives(logits, ids):
+def _length_suffixes(x, ids, right, right_label, positions, vowels):
+    """Suffix paths starting with an alternative spelling of a length mora."""
+    # Only one suffix column changes per onset. Reuse the unchanged tail,
+    # including its blank requirement if the next label repeats the vowel.
+    tail = positions + 2
+    different = vowels != np.r_[ids, 0][tail]
+    blank = np.full((len(x) + 1, len(positions)), -np.inf)
+    label = np.full_like(blank, -np.inf)
+    for t in reversed(range(len(x))):
+        start = np.logaddexp(
+            right[t + 1, tail], np.where(different, right_label[t + 1, tail], -np.inf)
+        )
+        label[t] = np.logaddexp(start, label[t + 1]) + x[t, vowels]
+        blank[t] = np.logaddexp(blank[t + 1], label[t + 1]) + x[t, 0]
+    return blank, label
+
+
+def alternatives(logits, ids, extensions=()):
     """Log CTC likelihood for every one-mora substitution. Column zero deletes it."""
     ids = np.asarray(ids)
     # Frame offsets cancel between hypotheses and keep long recordings stable.
@@ -34,6 +51,18 @@ def alternatives(logits, ids):
     right, right_label = (p[::-1, ::-1] for p in prefix_paths(x[::-1], ids[::-1]))
     previous = np.r_[0, ids[:-1]]
     following = np.r_[ids[1:], 0]
+    left, left_label = left[:, :-1], left_label[:, :-1]
+    if extensions:
+        positions, vowels = np.asarray(extensions).T
+        extra, extra_label = _length_suffixes(
+            x, ids, right, right_label, positions, vowels
+        )
+        right = np.column_stack((right, extra))
+        right_label = np.column_stack((right_label, extra_label))
+        left = np.column_stack((left, left[:, positions]))
+        left_label = np.column_stack((left_label, left_label[:, positions]))
+        previous = np.r_[previous, previous[positions]]
+        following = np.r_[following, vowels]
     labels = np.arange(1, x.shape[1])
     before = previous[:, None] != labels
     after = following[:, None] != labels
@@ -43,7 +72,7 @@ def alternatives(logits, ids):
     # with the same label requires a blank even if the two sounds run together.
     for t, frame in enumerate(x):
         start = np.logaddexp(
-            left[t, :-1, None], np.where(before, left_label[t, :-1, None], -np.inf)
+            left[t, :, None], np.where(before, left_label[t, :, None], -np.inf)
         )
         active = np.logaddexp(active, start) + frame[1:]
         tail = np.logaddexp(
@@ -52,12 +81,19 @@ def alternatives(logits, ids):
         )
         result = np.logaddexp(result, active + tail)
     # For deletion, split at the first emission of the following mora.
-    head = np.logaddexp(
-        left[:, :-1], np.where(previous != following, left_label[:, :-1], -np.inf)
-    )
+    head = np.logaddexp(left, np.where(previous != following, left_label, -np.inf))
     deleted = np.logaddexp.reduce(head + right_label[:, 1:], axis=0)
-    deleted[-1] = head[-1, -1]
-    return np.column_stack((deleted, result))
+    last = len(ids) - 1
+    deleted[last] = head[-1, last]
+    scores = np.column_stack((deleted, result))
+    if extensions:
+        # Pool complete paths before normalization, even with multiple spellings.
+        np.logaddexp.at(scores, positions, scores[len(ids) :])
+        # In いい, either deletion gives い. Charge a missing beat to length
+        # only, regardless of whether the supplied spelling was いい or いー.
+        repeated = (ids[positions] == ids[positions + 1]) | (ids[positions] == vowels)
+        scores[positions[repeated], 0] = -np.inf
+    return scores[: len(ids)]
 
 
 def equivalent(a, b, previous):
@@ -70,13 +106,26 @@ def equivalent(a, b, previous):
     )
 
 
+def length_alias(first, second):
+    # An e+i or o+u sequence may cross a word boundary (e.g. でいい).
+    # Only pool an explicit mark and the same sustained vowel here.
+    vowel = VOWEL_STRETCH.get(first[-1], "")[:1]
+    if vowel and second in (vowel, "ー"):
+        return "ー" if second == vowel else vowel
+
+
 def support(mora, tokens, logits, *offsets):
     ids = [tokens.index(k) for k in mora]
-    scores = alternatives(logits, ids)
+    extensions = []
+    for i, (first, second) in enumerate(zip(mora, mora[1:])):
+        alias = length_alias(first, second)
+        if alias and alias in tokens:
+            extensions.append((i, tokens.index(alias)))
+    scores = alternatives(logits, ids, extensions)
     if offsets:
         # Emissions can move between frames. Pool normalized edit probabilities
         # by mora so each view has equal weight, including for the alternative.
-        views = np.stack([scores, *(alternatives(x, ids) for x in offsets)])
+        views = np.stack([scores, *(alternatives(x, ids, extensions) for x in offsets)])
         views -= np.logaddexp.reduce(views, axis=2, keepdims=True)
         scores = np.logaddexp.reduce(views, axis=0)
     evidence = []
@@ -137,6 +186,33 @@ def spoken_form(mora, logits, tokens):
                 anchors[i:end] = [anchors[i + j] for j in positions]
                 units = changed
     return units, anchors, reduced
+
+
+def uncertain_lengths(mora, evidence, times, f0, spans, boundaries, excluded):
+    """Abstain on a close vowel/closure call contradicted by sustained voicing."""
+    result = set()
+    for i, (value, other) in evidence.items():
+        if not (i and other == "っ" and 0.25 <= value < 0.5):
+            continue
+        if i in boundaries or i in excluded or i - 1 in excluded:
+            continue
+        if not length_alias(mora[i - 1], mora[i]):
+            continue
+        (start, cut), (onset, end) = spans[i - 1 : i + 1]
+        if cut != onset or start >= cut or end <= cut:
+            continue
+        # A few periodic frames at the closure edge can leak from a vowel.
+        # Require continuous voicing for more than a beat at this speaking rate.
+        nearby = spans[max(0, i - 3) : i + 4]
+        durations = nearby[:, 1] - nearby[:, 0]
+        beat = np.median(durations[durations > 0])
+        left = (start + cut) / 2
+        right = cut + 0.8 * (end - cut)
+        if right - left >= max(0.09, 1.1 * beat):
+            frames = f0[(times >= left) & (times < right)]
+            if len(frames) and np.all(frames > 0):
+                result.add(i)
+    return result
 
 
 def pronunciation(mora, pitches, evidence, reduced):

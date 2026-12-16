@@ -52,3 +52,24 @@ For each clip, the consistency check changes playback speed by linear resampling
 | 1.1× | 3,276 | 3,269 | 2.10 cents | 10.56 cents | 3 |
 
 One semitone is 100 cents. A systematic octave error in both tracks can pass this test. No native accent accuracy is available from these transcripts. For a useful next evaluation, collect isolated words with following particles from multiple speakers and independently label perceived downsteps, pauses and missing pitch. The [evaluator](benchmarking.md) already accepts those timing and accent labels.
+
+## Sentence feedback on native speech
+
+The pitch scorer measures sustained vowel glides across the mora boundary. A fall within the first low mora can realize the accent. A rising approach to a plateau followed by a fall one whole boundary later leaves two comparisons ungraded because the location is ambiguous. A continuing descent through successive lows and a final rise from an established low can both be compatible with the target. The graph centers each phrase separately on a shared semitone scale. The timeline retains absolute Hz.
+
+These are **feedback alerts** on read speech. Neither corpus has listener judgments of each movement. JSUT has one voice and the Japanese FLEURS metadata here lacks reliable speaker IDs. The native examples informed development, including a check for lost vowel measurements. Treat the figures as diagnostics.
+
+| Test audio | Pitch mismatches at b65bf72 | With contour scoring | Ungraded transitions before → after |
+| --- | ---: | ---: | ---: |
+| JSUT, 422 clips | 3,968/7,328 (54.1%) | 3,176/7,240 (43.9%) | 1,738 → 1,826 |
+| Japanese FLEURS, 113 clips | 1,043/2,145 (48.6%) | 951/2,157 (44.1%) | 1,284 → 1,272 |
+
+The denominators count graded within-phrase transitions. The scorer withheld 120 JSUT and 16 FLEURS comparisons for uncertain drop timing. Pitch coverage rose by 25 and 20 mora respectively. No previously measured mora lost pitch. Onsets of explicit or same-vowel length pairs scoring below 50 fell from 23/857 (2.7%) to 19/857 (2.2%) on JSUT and from 46/401 (11.5%) to 43/401 (10.7%) on FLEURS.
+
+As a sensitivity check, invert H and L and evaluate just the non-level targets. Alerts fell from 2,269/2,727 (83.2%) to 2,270/2,743 (82.8%) on JSUT and from 626/699 (89.6%) to 624/708 (88.1%) on FLEURS. Some of the reduction in native alerts comes with reduced sensitivity. Reversed dictionary targets are only a proxy for learner errors.
+
+### Measurement protocol
+
+Use the JSUT test manifest from [JSUT preparation](jsut.md) and the 48-mora test split from [Japanese FLEURS preparation](japanese-asr.md). Use JSUT phrase labels and the Open JTalk plan from `pronunciation_transfer.example` for FLEURS. Two of 424 JSUT clips contain unsupported mora. One of 114 eligible FLEURS clips failed speech detection.
+
+For each clip, run the robust ZIPA head once on the whole waveform with `speech_frames`, `acoustics` and `prompt_alignment` on the reference mora without offset views. Use `pronunciation_data.ORIGIN` for CTC intervals, `phrase_levels` for H/L and the default sequence F0 track. Keep the same original spans, logits and track for both runs. Recompute `aligned_pitches` on a fresh copy of the spans in each version. Compare the baseline `compare` results at the indices retained by `pitch_feedback`, excluding pauses, phrase boundaries and uncertain timings. The pronunciation check uses `support` and `pronunciation` on the same reference. This isolates scoring from recognition, contractions and target selection.
