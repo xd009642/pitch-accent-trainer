@@ -94,6 +94,88 @@ def compare(target, readings, pitches):
     return comparisons
 
 
+def _glide(first, second):
+    """Measure the continuous run touching both sides of a long vowel cut."""
+    gaps = np.flatnonzero(first == 0)
+    if gaps.size:
+        first = first[gaps[-1] + 1 :]
+    gaps = np.flatnonzero(second == 0)
+    if gaps.size:
+        second = second[: gaps[0]]
+    if min(len(first), len(second)) < 3:
+        return None
+    # Demand an ordered glide, not just two different endpoints on a scoop.
+    start = np.median(first[:3])
+    end = np.median(second[-3:])
+    mid = np.median(np.r_[first[-3:], second[:3]])
+    if min(start, end) <= mid <= max(start, end):
+        return movement(start, end)
+
+
+def _voiced_edges(track):
+    """Robust endpoints, tolerating at most two missed 10 ms frames."""
+    voiced = np.flatnonzero(track > 0)
+    if len(voiced) < 6 or np.any(np.diff(voiced) > 3):
+        return None
+    return np.median(track[voiced[:3]]), np.median(track[voiced[-3:]])
+
+
+def _late_falls(pairs, tracks, pitches):
+    for i, pair in pairs.items():
+        if pair["expected"] != "fall" or pair["match"] is not False:
+            continue
+        high, low = _voiced_edges(tracks[i]), _voiced_edges(tracks[i + 1])
+        if high is None or low is None:
+            continue
+        # The pitch may stay high into the following beat. Require the fall
+        # itself there, with a lower landing than the preceding high.
+        if (
+            movement(high[1], low[0]) == "level"
+            and movement(*low) == "fall"
+            and movement(high[1], low[1]) == "fall"
+            and movement(low[0], pitches[i + 1]) != "rise"
+        ):
+            pair.update(match=True, reason="late_fall")
+            continue
+        following = pairs.get(i + 1)
+        if (
+            following
+            and following["expected"] == "level"
+            and following["heard"] == "fall"
+            and movement(*high) == "rise"
+            and movement(high[1], pitches[i + 1]) == "level"
+            and movement(high[1], pitches[i + 2]) == "fall"
+        ):
+            # A ramp into a plateau with a drop a whole boundary later is
+            # ambiguous. Neither confirm the accent nor count two errors.
+            pair.update(match=None, reason="uncertain_drop")
+            following.update(match=None, reason="uncertain_drop")
+
+
+def pitch_feedback(target, mora, pitches, times, f0, spans, boundaries, excluded):
+    pauses = spans[1:, 0] - spans[:-1, 1] >= PAUSE - 1e-9
+    pairs = {}
+    for i, pair in enumerate(compare(target, mora, pitches)):
+        if i + 1 in boundaries or pauses[i] or i in excluded or i + 1 in excluded:
+            continue
+        pairs[i] = dict(index=i, **pair)
+    edges = np.searchsorted(times, spans - 1e-9)
+    tracks = [f0[left:right] for left, right in edges]
+    for i, pair in pairs.items():
+        if (
+            pair["heard"] == "level"
+            and spans[i, 1] == spans[i + 1, 0]
+            and length_alias(mora[i], mora[i + 1])
+        ):
+            glide = _glide(tracks[i], tracks[i + 1])
+            if glide in ("rise", "fall"):
+                pair.update(
+                    heard=glide, match=glide == pair["expected"], reason="glide"
+                )
+    _late_falls(pairs, tracks, pitches)
+    return list(pairs.values())
+
+
 def observed_drop(pitches):
     moves = [movement(a, b) for a, b in zip(pitches, pitches[1:])]
     falls = [i for i, move in enumerate(moves, start=1) if move == "fall"]
@@ -499,10 +581,9 @@ def analyze_audio(
                 coaching_note = "No confident accent estimate. Try a clear word with が in one phrase."
     feedback = []
     if target and not alignment_warning and (phrases or single_phrase):
-        for i, pair in enumerate(compare(target, mora, pitches)):
-            if i + 1 in boundaries or pauses[i] or i in excluded or i + 1 in excluded:
-                continue
-            feedback.append(dict(index=i, **pair))
+        feedback = pitch_feedback(
+            target, mora, pitches, times, f0, spans, boundaries, excluded
+        )
     if evidence and not alignment_warning:
         details = pronunciation(mora, pitches, evidence, reduced)
         for i in uncertain_lengths(
