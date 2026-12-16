@@ -305,6 +305,7 @@ function soundDescription(item) {
   const p = item.pronunciation;
   if (!p) return "";
   if (p.reason === "uncertain_timing") return "Uncertain timing. No individual score or replay.";
+  if (p.reason === "uncertain_length") return "Sustained voicing makes the vowel length uncertain. No score.";
   if (p.reason === "reduction") return `Possible contraction · heard as part of ${p.variant}. No individual score.`;
   if (p.reason === "possible_devoicing") return "This vowel may be devoiced in natural speech. No score.";
   let text = `${item.kana} · acoustic support ${p.score}/100.`;

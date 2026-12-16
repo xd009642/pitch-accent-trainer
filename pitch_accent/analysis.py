@@ -21,7 +21,7 @@ from .prosody import estimate_accent
 from .reference import prompt_reading, split_mora, tokenize_mora
 from .words import accent_phrases, unidic_prompt
 from .mecari import mecari_phrases
-from .coaching import PAUSE, equivalent, pace, pronunciation
+from .coaching import PAUSE, equivalent, pace, pronunciation, uncertain_lengths
 from .zipa import recognize_zipa
 from .zipa_mora import recognize_practice
 
@@ -461,6 +461,8 @@ def analyze_audio(
             feedback.append(dict(index=i, **pair))
     if evidence and not alignment_warning:
         details = pronunciation(mora, pitches, evidence, reduced)
+        for i in uncertain_lengths(mora, evidence, times, f0, spans, boundaries, excluded):
+            details[i] = dict(score=None, reason="uncertain_length")
         for i in uncertain:
             details[i] = dict(score=None, reason="uncertain_timing")
     else:

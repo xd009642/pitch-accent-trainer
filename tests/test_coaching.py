@@ -13,6 +13,7 @@ from pitch_accent.coaching import (
     pronunciation,
     spoken_form,
     support,
+    uncertain_lengths,
 )
 from pitch_accent.words import has_frontend
 
@@ -37,6 +38,54 @@ class AcousticTests(unittest.TestCase):
             ]
             actual = alternatives(np.log(weights), ids)
             np.testing.assert_allclose(np.exp(actual), expected)
+
+    def test_long_vowel_onset_pools_spellings_before_normalizing(self):
+        """An いー emission supports いい. A short い only loses length, not its vowel."""
+        tokens = ["", "い", "ー", "っ", "か"]
+        for path in ([1, 0, 2, 4], [1, 0, 1, 4], [1, 0, 0, 4], [1, 0, 3, 4]):
+            logits = np.eye(len(tokens))[path] * 12
+            for spelling in ("いいか", "いーか"):
+                onset, length, _ = support(list(spelling), tokens, logits)
+                if path[2] in (1, 2):
+                    self.assertGreater(onset[0], 0.99)
+                    self.assertGreater(length[0], 0.99)
+                else:
+                    self.assertLess(length[0], 0.01)
+                    self.assertEqual(length[1], tokens[path[2]] or None)
+
+    def test_long_vowel_onset_compares_whole_sequences(self):
+        """Enumerate complete CTC paths, including a suffix sharing the length label."""
+        tokens = ["", "い", "ー", "き"]
+        weights = np.random.default_rng(23).uniform(0.1, 1, (6, 4))
+        mass = np.zeros(4)
+        for path in product(range(4), repeat=len(weights)):
+            seq = [k for k, _ in groupby(path) if k]
+            if len(seq) == 3 and seq[1] in (1, 2) and seq[2] == 1:
+                mass[seq[0]] += np.prod(weights[np.arange(len(path)), path])
+            if seq in ([1, 1], [2, 1]):
+                mass[0] += np.prod(weights[np.arange(len(path)), path])
+        for reading in ("きいい", "きーい"):
+            first, *_ = support(list(reading), tokens, np.log(weights))
+            self.assertAlmostEqual(first[0], mass[3] / mass.sum())
+
+    def test_sustained_vowel_conflicts_with_a_weak_closure_guess(self):
+        """A voiced second beat can contradict っ. A real interruption still matters."""
+        times = np.arange(70) / 100
+        spans = np.array([[0, 0.13], [0.13, 0.26], [0.26, 0.40], [0.40, 0.57]])
+        for spelling in ("いいかも", "いーかも"):
+            for stop, score, other, expected in [
+                (26, 0.43, "っ", {1}),
+                (16, 0.43, "っ", set()),
+                (26, 0.02, "っ", set()),
+                (26, 0.43, "き", set()),
+            ]:
+                f0 = np.where(times < stop / 100, 180, 0)
+                evidence = {0: (0.99, None), 1: (score, other)}
+                for boundaries in (set(), {1}):
+                    unsure = uncertain_lengths(
+                        list(spelling), evidence, times, f0, spans, boundaries, set()
+                    )
+                    self.assertEqual(unsure, set() if boundaries else expected)
 
     def test_weak_mora_and_long_vowel_alias(self):
         """A clear き must beat り. こー and こう share length evidence."""
