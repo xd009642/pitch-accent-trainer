@@ -12,7 +12,7 @@ from .acoustics import (
     decode,
     final_voicing_end,
     mora_pitches,
-    pitch_track,
+    pitch_tracks,
     short_vowel_pitches,
 )
 from .ctc import VOWEL_STRETCH, recognize
@@ -152,6 +152,36 @@ def _late_falls(pairs, tracks, pitches):
             following.update(match=None, reason="uncertain_drop")
 
 
+def _low_tails(pairs, tracks, pitches, target):
+    """Distinguish continuing declination and final intonation from new steps."""
+    for i, pair in pairs.items():
+        if target[i : i + 2] != "LL" or pair["match"] is None:
+            continue
+        if i + 2 == len(tracks):
+            penultimate = _voiced_edges(tracks[i])
+            last = _voiced_edges(tracks[-1])
+            if (
+                last is not None
+                and penultimate is not None
+                and movement(penultimate[1], last[0]) == "level"
+                and 12 * log2(last[1] / last[0]) >= 2 * MOVEMENT_THRESHOLD
+            ):
+                pair.update(match=True, reason="final_rise")
+                continue
+        previous = pairs.get(i - 1)
+        if not previous or pair["heard"] != "fall" or previous["heard"] != "fall":
+            continue
+        low = _voiced_edges(tracks[i])
+        # Low is relative. Require a descent already underway in the
+        # intervening low beat, not a new step from a level plateau.
+        if (
+            low is not None
+            and 12 * log2(low[0] / low[1]) >= MOVEMENT_THRESHOLD / 2
+            and pitches[i + 1] < low[1]
+        ):
+            pair.update(match=True, reason="declination")
+
+
 def pitch_feedback(target, mora, pitches, times, f0, spans, boundaries, excluded):
     pauses = spans[1:, 0] - spans[:-1, 1] >= PAUSE - 1e-9
     pairs = {}
@@ -173,6 +203,7 @@ def pitch_feedback(target, mora, pitches, times, f0, spans, boundaries, excluded
                     heard=glide, match=glide == pair["expected"], reason="glide"
                 )
     _late_falls(pairs, tracks, pitches)
+    _low_tails(pairs, tracks, pitches, target)
     return list(pairs.values())
 
 
@@ -321,14 +352,19 @@ def _split_vowel(times, f0, spans, pair, measured):
     if tail - onset < 0.10:
         return None
     middle = (onset + tail) / 2
-    pitches = mora_pitches(times, f0, [(onset, middle), (middle, tail)], pair)
-    if None not in pitches:
-        spans[0, 1] = spans[1, 0] = middle
-        return pitches
+    # Both halves are already inside one continuous vowel. Applying the
+    # usual consonant margins again can discard a whole short beat.
+    split, right = np.searchsorted(times, [middle, tail])
+    spans[0, 1] = spans[1, 0] = middle
+    return [float(np.median(f0[onsets[0] : split])), float(np.median(f0[split:right]))]
 
 
-def aligned_pitches(times, f0, spans, mora, reduced, boundaries=(), *, audio=None):
+def aligned_pitches(
+    times, f0, spans, mora, reduced, boundaries=(), *, audio=None, primary=None
+):
     """Refine early CTC endpoints only where an actual voiced run supports it."""
+    if primary is None:
+        primary = f0
     pitches = mora_pitches(times, f0, spans, mora)
     for i, kana in enumerate(mora):
         if kana == "っ" or i in reduced:
@@ -341,8 +377,8 @@ def aligned_pitches(times, f0, spans, mora, reduced, boundaries=(), *, audio=Non
             # When the vowel is already measured, require voicing on both
             # sides of the cut. Do not attach a new onset after a gap.
             cut = np.searchsorted(times, end)
-            if 0 < cut < len(times) and f0[cut - 1] and f0[cut]:
-                tail = final_voicing_end(times, f0, end)
+            if 0 < cut < len(times) and primary[cut - 1] and primary[cut]:
+                tail = final_voicing_end(times, primary, end)
                 if tail - end >= 0.015:
                     stop = min(times[-1], tail + times[cut] - times[cut - 1])
                     pitch = mora_pitches(times, f0, [(start, stop)], [kana])[0]
@@ -357,8 +393,15 @@ def aligned_pitches(times, f0, spans, mora, reduced, boundaries=(), *, audio=Non
             and spans[i + 1, 0] == end
             and _lengthens(kana, mora[i + 1])
         ):
+            # A recovered edge can fill the short interruption before a
+            # new vowel. Keep that interruption for an already populated cut.
+            measured = pitches[i] is not None
             pair = _split_vowel(
-                times, f0, spans[i : i + 2], mora[i : i + 2], pitches[i] is not None
+                times,
+                primary if measured else f0,
+                spans[i : i + 2],
+                mora[i : i + 2],
+                measured,
             )
             if pair:
                 pitches[i : i + 2] = pair
@@ -531,13 +574,13 @@ def analyze_audio(
             "Too few mora have usable timings. Check the reading and record again."
         )
 
-    times, f0 = pitch_track(audio, praat=praat)
+    times, primary, f0 = pitch_tracks(audio, praat=praat)
     boundaries = {p["offset"] for p in phrases}
     excluded = reduced.keys() | uncertain
     # Each backend returns half-open intervals. CTC permits gaps across pauses.
     if mora_model and not alignment_warning:
         pitches = aligned_pitches(
-            times, f0, spans, mora, excluded, boundaries, audio=audio
+            times, f0, spans, mora, excluded, boundaries, audio=audio, primary=primary
         )
         for i in uncertain:
             pitches[i] = None
@@ -582,12 +625,12 @@ def analyze_audio(
     feedback = []
     if target and not alignment_warning and (phrases or single_phrase):
         feedback = pitch_feedback(
-            target, mora, pitches, times, f0, spans, boundaries, excluded
+            target, mora, pitches, times, primary, spans, boundaries, excluded
         )
     if evidence and not alignment_warning:
         details = pronunciation(mora, pitches, evidence, reduced)
         for i in uncertain_lengths(
-            mora, evidence, times, f0, spans, boundaries, excluded
+            mora, evidence, times, primary, spans, boundaries, excluded
         ):
             details[i] = dict(score=None, reason="uncertain_length")
         for i in uncertain:

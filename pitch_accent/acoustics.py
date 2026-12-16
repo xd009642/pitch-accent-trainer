@@ -323,13 +323,20 @@ def _recover_edges(hz, other):
     return np.where(extend, other, hz)
 
 
-def pitch_track(audio, floor=65, ceiling=450, *, praat=False):
-    """Track a sequence of YIN minima, optionally recovering nearby voiced frames."""
-    f0 = _sequence_pitch(audio, floor, ceiling)
-    times = np.arange(len(f0)) * STEP
+def pitch_tracks(audio, floor=65, ceiling=450, *, praat=False):
+    """Keep onset evidence separate from optional extensions at voicing edges."""
+    primary = _sequence_pitch(audio, floor, ceiling)
+    times = np.arange(len(primary)) * STEP
+    f0 = primary
     if praat:
         _, other = praat_pitch(audio, floor, ceiling)
         f0 = _recover_edges(f0, other)
+    return times, primary, f0
+
+
+def pitch_track(audio, floor=65, ceiling=450, *, praat=False):
+    """Track a sequence of YIN minima, optionally recovering nearby voiced frames."""
+    times, _, f0 = pitch_tracks(audio, floor, ceiling, praat=praat)
     return times, f0
 
 

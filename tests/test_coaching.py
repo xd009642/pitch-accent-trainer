@@ -40,14 +40,14 @@ class AcousticTests(unittest.TestCase):
             np.testing.assert_allclose(np.exp(actual), expected)
 
     def test_long_vowel_onset_pools_spellings_before_normalizing(self):
-        """An いー emission supports いい. A short い only loses length, not its vowel."""
+        """An いー emission supports いい. A short い loses only the length mark."""
         tokens = ["", "い", "ー", "っ", "か"]
         for path in ([1, 0, 2, 4], [1, 0, 1, 4], [1, 0, 0, 4], [1, 0, 3, 4]):
             logits = np.eye(len(tokens))[path] * 12
             for spelling in ("いいか", "いーか"):
                 onset, length, _ = support(list(spelling), tokens, logits)
+                self.assertGreater(onset[0], 0.99)
                 if path[2] in (1, 2):
-                    self.assertGreater(onset[0], 0.99)
                     self.assertGreater(length[0], 0.99)
                 else:
                     self.assertLess(length[0], 0.01)

@@ -67,3 +67,26 @@ class ContourTests(unittest.TestCase):
             wrong = grade("あめが", "HLL", [first, *tracks[1:]])
             self.assertFalse(wrong[0]["match"])
         self.assertFalse(grade("あめが", "HLL", tracks[:2] + [[180] * 16])[0]["match"])
+
+    def test_low_continuation_needs_a_preceding_fall_and_a_descending_low(self):
+        """A declining tail can stay low. A new step after a plateau still matters."""
+        low = np.linspace(165, 139, 12)
+        tracks = [[200] * 12, low, [128] * 12]
+        self.assertTrue(grade("あめが", "HLL", tracks)[1]["match"])
+        self.assertFalse(
+            grade("あめが", "HLL", [[200] * 12, [155] * 12, tracks[2]])[1]["match"]
+        )
+        self.assertFalse(grade("あめが", "HLL", tracks, boundaries={0, 1})[0]["match"])
+        self.assertFalse(grade("あめが", "HLL", [*tracks[:2], [200] * 12])[1]["match"])
+
+    def test_final_rise_is_separate_from_lexical_pitch(self):
+        """A low landing must be audible before a sentence-ending upswing."""
+        tail = np.r_[[130] * 6, np.linspace(130, 190, 12)]
+        pair = grade("かな", "LL", [[132] * 12, tail])[0]
+        self.assertTrue(pair["match"])
+        self.assertEqual(pair["reason"], "final_rise")
+        self.assertFalse(grade("かな", "LL", [[132] * 12, [170] * 18])[0]["match"])
+        self.assertFalse(grade("かな", "HL", [[132] * 12, tail])[0]["match"])
+        self.assertFalse(
+            grade("かなも", "LLL", [[132] * 12, tail, [175] * 12])[0]["match"]
+        )
