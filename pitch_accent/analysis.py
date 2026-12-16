@@ -21,7 +21,14 @@ from .prosody import estimate_accent
 from .reference import prompt_reading, split_mora, tokenize_mora
 from .words import accent_phrases, unidic_prompt
 from .mecari import mecari_phrases
-from .coaching import PAUSE, equivalent, pace, pronunciation, uncertain_lengths
+from .coaching import (
+    PAUSE,
+    equivalent,
+    length_alias,
+    pace,
+    pronunciation,
+    uncertain_lengths,
+)
 from .zipa import recognize_zipa
 from .zipa_mora import recognize_practice
 
@@ -206,16 +213,61 @@ def _lengthens(kana, following):
     return following == "ー" or following in VOWEL_STRETCH.get(kana[-1], "")
 
 
+def _split_vowel(times, f0, spans, pair, measured):
+    """Find two disjoint pitch windows in a late sustained vowel."""
+    (start, cut), (_, stop) = spans
+    left = np.searchsorted(times, max(start, cut - (0.06 if measured else 0.03)) - 1e-9)
+    right = np.searchsorted(times, min(stop, cut + 0.02 + 1e-9))
+    onsets = np.flatnonzero(f0[left:right] > 0) + left
+    if measured:
+        # Frication can separate a previous vowel's tail from the sustained
+        # vowel. Leave a measured beat alone without evidence of both runs.
+        if not length_alias(*pair):
+            return None
+        first = np.searchsorted(times, start)
+        onsets = [
+            k
+            for k in onsets
+            if k >= first + 3
+            and not np.any(f0[k - 2 : k])
+            and np.any(f0[first : k - 2])
+        ]
+    if not len(onsets):
+        return None
+    onset = times[onsets[0]]
+    tail = min(stop, final_voicing_end(times, f0, onset))
+    if tail - onset < 0.10:
+        return None
+    middle = (onset + tail) / 2
+    pitches = mora_pitches(times, f0, [(onset, middle), (middle, tail)], pair)
+    if None not in pitches:
+        spans[0, 1] = spans[1, 0] = middle
+        return pitches
+
+
 def aligned_pitches(times, f0, spans, mora, reduced, boundaries=(), *, audio=None):
     """Refine early CTC endpoints only where an actual voiced run supports it."""
     pitches = mora_pitches(times, f0, spans, mora)
     for i, kana in enumerate(mora):
-        if pitches[i] is not None or kana == "っ" or i in reduced:
+        if kana == "っ" or i in reduced:
             continue
         start, end = spans[i]
         if end <= start:
             continue
         last = i + 1 == len(mora)
+        if last and pitches[i] is not None:
+            # When the vowel is already measured, require voicing on both
+            # sides of the cut. Do not attach a new onset after a gap.
+            cut = np.searchsorted(times, end)
+            if 0 < cut < len(times) and f0[cut - 1] and f0[cut]:
+                tail = final_voicing_end(times, f0, end)
+                if tail - end >= 0.015:
+                    stop = min(times[-1], tail + times[cut] - times[cut - 1])
+                    pitch = mora_pitches(times, f0, [(start, stop)], [kana])[0]
+                    if pitch is not None:
+                        spans[i, 1] = stop
+                        pitches[i] = pitch
+            continue
         if (
             not last
             and i + 1 not in boundaries
@@ -223,22 +275,14 @@ def aligned_pitches(times, f0, spans, mora, reduced, boundaries=(), *, audio=Non
             and spans[i + 1, 0] == end
             and _lengthens(kana, mora[i + 1])
         ):
-            # A long initial consonant can leave almost the entire sustained
-            # vowel in beat two. Split that run, never reuse the same frames.
-            stop = spans[i + 1, 1]
-            onsets = times[(times >= end - 0.03) & (times < stop) & (f0 > 0)]
-            if onsets.size and onsets[0] <= end + 0.02:
-                onset = onsets[0]
-                tail = min(stop, final_voicing_end(times, f0, onset))
-                if tail - onset >= 0.10:
-                    middle = (onset + tail) / 2
-                    pair = mora_pitches(
-                        times, f0, [(start, middle), (middle, stop)], mora[i : i + 2]
-                    )
-                    if None not in pair:
-                        spans[i, 1] = spans[i + 1, 0] = middle
-                        pitches[i : i + 2] = pair
-                        continue
+            pair = _split_vowel(
+                times, f0, spans[i : i + 2], mora[i : i + 2], pitches[i] is not None
+            )
+            if pair:
+                pitches[i : i + 2] = pair
+                continue
+        if pitches[i] is not None:
+            continue
         if last or (mora[i + 1] == "っ" and spans[i + 1, 0] > end):
             extended = final_voicing_end(times, f0, end)
             if not last:
@@ -461,7 +505,9 @@ def analyze_audio(
             feedback.append(dict(index=i, **pair))
     if evidence and not alignment_warning:
         details = pronunciation(mora, pitches, evidence, reduced)
-        for i in uncertain_lengths(mora, evidence, times, f0, spans, boundaries, excluded):
+        for i in uncertain_lengths(
+            mora, evidence, times, f0, spans, boundaries, excluded
+        ):
             details[i] = dict(score=None, reason="uncertain_length")
         for i in uncertain:
             details[i] = dict(score=None, reason="uncertain_timing")

@@ -9,6 +9,42 @@ from pitch_accent.analysis import aligned_pitches
 
 
 class GapTests(unittest.TestCase):
+    def test_frication_can_leave_a_pitch_before_the_long_vowel(self):
+        """Earlier voicing must not flatten a later glide across ヒー."""
+        times = np.arange(40) / 100
+        for start, stop in ((260, 226), (100, 130)):
+            f0 = np.zeros_like(times)
+            f0[:11] = 234
+            f0[13:28] = np.linspace(start, stop, 15)
+            for boundaries in ({1}, set()):
+                spans = np.array([[0.0, 0.16], [0.16, 0.28]])
+                first, last = aligned_pitches(
+                    times, f0, spans, list("ひー"), {}, boundaries
+                )
+                if boundaries:
+                    self.assertEqual(spans[0, 1], 0.16)
+                else:
+                    self.assertGreater(spans[0, 1], 0.18)
+                    self.assertEqual(spans[0, 1], spans[1, 0])
+                    self.assertGreater((last - first) * np.sign(stop - start), 10)
+
+    def test_terminal_vowel_extends_only_along_attached_voicing(self):
+        """Retain the rise after the estimated end of な, but stop before another sound."""
+        times = np.arange(50) / 100
+        for gap in (False, True):
+            f0 = np.full_like(times, 140)
+            f0[18:25] = np.linspace(150, 190, 7)
+            f0[25:28] = 0
+            if gap:
+                f0[18:21] = 0
+            spans = np.array([[0.0, 0.2]])
+            aligned_pitches(times, f0, spans, ["な"], {})
+            if gap:
+                self.assertEqual(spans[0, 1], 0.2)
+            else:
+                self.assertGreater(spans[0, 1], 0.24)
+                self.assertLess(spans[0, 1], 0.28)
+
     def test_late_vowel_overlaps_the_start_of_an_unassigned_gap(self):
         """In きま the vowel of き can start just before the CTC cut."""
         time = np.arange(60) / 100
